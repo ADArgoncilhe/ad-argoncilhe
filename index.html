@@ -524,6 +524,7 @@ document.addEventListener('click',async function(e){
   
   // Formatador interno para treinos cancelados
   window.__adaBuiltInGames=JSON.parse(JSON.stringify(jogos));
+  window.__adaBuiltInCanceled=treinosCancelados.slice();
   const canceladosKeys = treinosCancelados.map(d => d.split('/').reverse().join('-'));
   function allCanceledKeys(){
     const remote = Array.isArray(window.__remoteCanceledTrainings) ? window.__remoteCanceledTrainings : [];
@@ -552,7 +553,7 @@ document.addEventListener('click',async function(e){
   function wazeUrl(place){const q=String(place||"").replace(/^(Casa · |Fora · )/,"").trim();return "https://waze.com/ul?q="+encodeURIComponent(q+", Portugal")+"&navigate=yes"}
   function mapLink(place, label){
     const text = label || place || 'Abrir no mapa';
-    return `<a class="location-link" href="${mapUrl(place)}" target="_blank" rel="noopener noreferrer" title="Abrir ${String(place || 'localização').replace(/"/g,'&quot;')} no mapa">${text}</a>`;
+    return `<a class="location-link" href="${mapUrl(place)}" target="_blank" rel="noopener noreferrer" title="Abrir ${adaEscape(place || 'localização')} no mapa">${adaEscape(text)}</a>`;
   }
 
   function exportGamesCalendar(){
@@ -580,7 +581,7 @@ function renderParentNextGames(){
  const box=document.getElementById("adaParentNextGames");if(!box)return;
  box.hidden=!window.__adaParentLoggedIn;if(!window.__adaParentLoggedIn){box.replaceChildren();return}
  const safe=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- const upcoming=games.filter(g=>g.date>=localDateKey(new Date())).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,4);
+ const upcoming=upcomingGames().slice(0,4);
  box.innerHTML="<h3>Próximos jogos</h3>"+(upcoming.length?upcoming.map(g=>{
   const place=String(g.place||"").replace(/^(Casa · |Fora · )/,"").trim();
   return '<div class="ada-parent-game"><strong>'+safe(g.adversario||g.activity||"Jogo")+'</strong><div class="muted">'+safe(g.date.split("-").reverse().join("/"))+' · '+safe(g.time||"A confirmar")+' · '+safe(g.tipo||"Jogo")+'</div><div class="muted">'+safe(place||"Local a confirmar")+'</div>'+(place?'<span class="ada-nav-links"><a class="ada-gps-link" href="'+mapUrl(place)+'" target="_blank" rel="noopener noreferrer">Abrir no GPS ↗</a><a class="ada-gps-link" href="'+wazeUrl(place)+'" target="_blank" rel="noopener noreferrer">Abrir Waze ↗</a></span>':'')+'</div>';
@@ -592,16 +593,15 @@ function adaParentFeatures(){
  const match=document.getElementById("adaMatchDetail"),agenda=document.getElementById("adaWeekAgenda");if(!match||!agenda)return;
  const logged=!!window.__adaParentLoggedIn;match.hidden=agenda.hidden=!logged;document.getElementById('adaParentHome').hidden=!logged;document.body.classList.toggle('ada-parent-session',logged);if(!logged){match.replaceChildren();agenda.replaceChildren();document.getElementById('adaNextCommitment').replaceChildren();return}
  const today=new Date(),key=localDateKey(today);
- const next=games.filter(g=>/^\d{4}-\d{2}-\d{2}$/.test(g.date)&&g.date>=key).sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||"").localeCompare(String(b.time||"")))[0];
+ const next=nextGame(today);
  if(next){
  const place=String(next.place||"").replace(/^(Casa · |Fora · )/,"").trim();
  match.innerHTML='<h3>⚽ Ficha do próximo jogo</h3><div class="ada-feature-grid">'+[['Adversário',next.adversario||"A confirmar"],['Competição',next.tipo||"Jogo"],['Data',next.date.split("-").reverse().join("/")],['Hora do jogo',next.time||"A confirmar"],['Campo',place||"A confirmar"],['Concentração',next.concentracao||next.concentration||"Consultar indicações do treinador"]].map(([a,b])=>'<div><small>'+adaEscape(a)+'</small><strong>'+adaEscape(b)+'</strong></div>').join("")+'</div>'+(next.description&&next.description!=="—"?'<p class="ada-feature-note"><strong>Indicações:</strong> '+adaEscape(next.description)+'</p>':'')+(place?'<span class="ada-nav-links"><a class="ada-gps-link" href="'+mapUrl(place)+'" target="_blank" rel="noopener noreferrer">📍 Abrir campo no GPS ↗</a><a class="ada-gps-link" href="'+wazeUrl(place)+'" target="_blank" rel="noopener noreferrer">Abrir Waze ↗</a></span>':'')+'<p class="ada-feature-note">A convocatória e a confirmação de leitura estão na Área dos Pais.</p>';
  }else match.innerHTML='<h3>⚽ Ficha do próximo jogo</h3><p class="muted">Sem jogos futuros registados.</p>';
  const events=[];
  for(let n=0;n<7;n++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+n),day=localDateKey(d);getCalendarItems(d.getFullYear(),d.getMonth()).filter(x=>x.date===day).forEach(x=>events.push(x))}
- events.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||"").localeCompare(String(b.time||"")));
- const nowMinutes=today.getHours()*60+today.getMinutes();
- const nextEvent=events.find(e=>{if(e.isCanceled)return false;if(e.date!==key)return true;const times=String(e.time||'').match(/\d{1,2}:\d{2}/g);if(!times)return true;const [h,m]=times[times.length-1].split(':').map(Number);return h*60+m+(times.length===1?120:0)>nowMinutes});
+ events.sort(scheduleSort);
+ const nextEvent=events.find(e=>scheduleUpcoming(e,today));
  const brief=document.getElementById('adaNextCommitment');
  brief.innerHTML=nextEvent?'<span class="eyebrow">Próximo compromisso</span><h2>'+adaEscape(String(nextEvent.activity||'Atividade').replace(/<[^>]*>/g,''))+'</h2><p>'+adaEscape(nextEvent.date.split('-').reverse().join('/'))+' · <strong>'+adaEscape(nextEvent.time||'Hora a confirmar')+'</strong></p><p>'+adaEscape(nextEvent.place||'Local a confirmar')+'</p><a class="private-btn" href="#adaWeekAgenda">Ver agenda da semana</a>':'<h2>A tua semana</h2><p>Sem compromissos futuros nos próximos 7 dias.</p>';
  const commitmentGame=nextEvent&&games.find(g=>g.date===nextEvent.date&&g.activity===nextEvent.activity);
@@ -634,10 +634,10 @@ function renderGamesArea(){
     if(todayGames.length){
       publicBox.innerHTML = `<div class="today-games"><div class="kicker">Jogos de hoje · ${todayLabel}</div>${todayGames.map(g => `
         <div class="game-card today">
-          <div class="game-top"><span class="pill">${g.tipo || 'Jogo'}</span><span class="pill">${g.casaFora === 'C' ? 'CASA' : 'FORA'}</span></div>
-          <div class="game-opponent">${g.adversario}</div>
-          <div class="game-meta"><span class="pill">🕒 ${g.time || 'A confirmar'}</span><span class="pill">📍 ${g.place ? mapLink(g.place, g.place) : 'A confirmar'}</span></div>
-          ${g.description ? `<div class="muted" style="margin-top:10px">${g.description}</div>` : ''}
+          <div class="game-top"><span class="pill">${adaEscape(g.tipo || 'Jogo')}</span><span class="pill">${g.casaFora === 'C' ? 'CASA' : 'FORA'}</span></div>
+          <div class="game-opponent">${adaEscape(g.adversario)}</div>
+          <div class="game-meta"><span class="pill">🕒 ${adaEscape(g.time || 'A confirmar')}</span><span class="pill">📍 ${g.place ? mapLink(g.place, g.place) : 'A confirmar'}</span></div>
+          ${g.description ? `<div class="muted" style="margin-top:10px">${adaEscape(g.description)}</div>` : ''}
         </div>`).join('')}</div>`;
     } else {
       publicBox.innerHTML = `<div class="notice game-empty"><strong>Hoje não há jogos.</strong><div class="muted" style="margin-top:5px">Os restantes jogos estão protegidos na Área dos Pais.</div></div>`;
@@ -746,10 +746,10 @@ function renderGamesArea(){
       
        const eventsHtml = dayEvents.map(e => `
         <div class="event-row${e.isCanceled?' ada-event-canceled':''}">
-          <span>${e.activity}</span>
-          <span>${e.time}</span>
+          <span>${e.isCanceled?'<span class="canceled-text">Treino (CANCELADO)</span>':adaEscape(e.activity)}</span>
+          <span>${adaEscape(e.time)}</span>
           <span>${mapLink(e.place, e.place)}</span>
-          <span>${e.description}</span>
+          <span>${e.isCanceled?'<span class="canceled-text">Treino Cancelado</span>':adaEscape(e.description)}</span>
         </div>`).join('');
 
       return `<div class="item">
@@ -779,39 +779,41 @@ function renderGamesArea(){
     });
   });
 
-  function nextTraining(from = new Date()){
-    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-    if(d < seasonStart) d.setTime(seasonStart.getTime());
-
-    while(d <= seasonEnd){
-      const dateKey = localDateKey(d);
-      if(isTrainingDay(d) && !allCanceledKeys().includes(dateKey)) return new Date(d);
-      d.setDate(d.getDate()+1);
+  function scheduleMinutes(value){
+    const m=/^(\d{1,2}):(\d{2})/.exec(String(value||'').trim());
+    return m&&+m[1]<24&&+m[2]<60?+m[1]*60 + +m[2]:1440;
+  }
+  function scheduleSort(a,b){return a.date.localeCompare(b.date)||scheduleMinutes(a.time)-scheduleMinutes(b.time)}
+  function scheduleUpcoming(e,from=new Date()){
+    if(e.isCanceled||!/^\d{4}-\d{2}-\d{2}$/.test(e.date))return false;
+    const key=localDateKey(from);if(e.date!==key)return e.date>key;
+    const times=String(e.time||'').match(/\d{1,2}:\d{2}/g)||[];
+    if(!times.length)return true;
+    const end=scheduleMinutes(times[times.length-1])+(times.length===1?120:0);
+    return end>from.getHours()*60+from.getMinutes();
+  }
+  function upcomingGames(from=new Date()){
+    return games.filter(g=>scheduleUpcoming(g,from)).slice().sort(scheduleSort);
+  }
+  function nextTraining(from=new Date()){
+    const d=new Date(from.getFullYear(),from.getMonth(),1);
+    if(d<new Date(seasonStart.getFullYear(),seasonStart.getMonth(),1))d.setTime(new Date(seasonStart.getFullYear(),seasonStart.getMonth(),1).getTime());
+    while(d<=seasonEnd){
+      const next=getCalendarItems(d.getFullYear(),d.getMonth()).filter(e=>e.filterType==='treino'&&scheduleUpcoming(e,from)).sort(scheduleSort)[0];
+      if(next)return next;
+      d.setMonth(d.getMonth()+1);
     }
     return null;
   }
-
-  function formatNextTraining(d){
-    if(!d){document.getElementById('nextDate').textContent='A confirmar';document.getElementById('nextTime').textContent='Sem treinos futuros';document.getElementById('nextPlace').textContent='';document.getElementById('nextTag').textContent='TREINO';return;}
-    document.getElementById('nextDate').textContent = `${String(d.getDate()).padStart(2,'0')} ${monthShort[d.getMonth()]}`;
-    document.getElementById('nextTime').textContent = '18:00–19:30';
-    document.getElementById('nextPlace').innerHTML = mapLink('Campo do Centro Social de Argoncilhe', 'Campo do Centro Social de Argoncilhe');
-    document.getElementById('nextTag').textContent = 'TREINO';
-
-    const today = new Date();
-    const todayKey = localDateKey(today);
-    const dKey = localDateKey(d);
-    document.getElementById('nextTag').textContent =
-      dKey === todayKey ? 'Técnico-tático' : (d.getTime() === seasonStart.getTime() ? 'PRÉ-ÉPOCA' : 'Técnico-tático');
+  function formatNextTraining(item){
+    if(!item){document.getElementById('nextDate').textContent='A confirmar';document.getElementById('nextTime').textContent='Sem treinos futuros';document.getElementById('nextPlace').textContent='';document.getElementById('nextTag').textContent='TREINO';return;}
+    const d=parseDate(item.date);
+    document.getElementById('nextDate').textContent=`${String(d.getDate()).padStart(2,'0')} ${monthShort[d.getMonth()]}`;
+    document.getElementById('nextTime').textContent=item.time||'A confirmar';
+    document.getElementById('nextPlace').innerHTML=item.place?mapLink(item.place,item.place):'A confirmar';
+    document.getElementById('nextTag').textContent='TREINO';
   }
-
-  function nextGame(from = new Date()){
-    const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-    return games.map(g => ({...g, dateObj: parseDate(g.date)}))
-      .filter(g => g.dateObj >= today && g.dateObj >= seasonStart && g.dateObj <= seasonEnd)
-      .sort((a,b) => a.dateObj - b.dateObj)[0] || null;
-  }
-
+  function nextGame(from=new Date()){return upcomingGames(from)[0]||null;}
   function formatNextGame(g){
     if(!g){document.getElementById('nextGameDate').textContent='A confirmar';document.getElementById('nextGameTime').textContent='Sem jogos futuros';document.getElementById('nextGamePlace').textContent='';document.getElementById('nextGameName').textContent='';document.getElementById('nextGameTag').textContent='JOGO';return;}
     const d = g.dateObj || parseDate(g.date);
@@ -829,15 +831,7 @@ function renderGamesArea(){
   renderGamesArea();
   renderNextGame();
 
-  function renderNextTraining(){
-    const now = new Date();
-    const candidate = new Date(now);
-    if(now.getHours() > 19 || (now.getHours() === 19 && now.getMinutes() >= 30)){
-      candidate.setDate(candidate.getDate()+1);
-    }
-    formatNextTraining(nextTraining(candidate));
-  }
-
+  function renderNextTraining(){formatNextTraining(nextTraining(new Date()));}
   // ============================================================
   // 👥 JOGADORES
   // ============================================================
@@ -899,7 +893,7 @@ const players = [
        const photo = photoPath(p.role);
        return `<a class="player player-link" href="${targetUrl}" target="_blank" rel="noopener noreferrer" title="Abrir página de ${p.role}">
          <div class="player-photo" data-player-index="${i}">
-           <img src="${photo}" alt="Fotografia de ${p.role}" loading="lazy" onerror="this.remove(); this.parentElement.querySelector('.photo-fallback').style.display='flex';">
+           <img src="${photo}" alt="Fotografia de ${p.role}" loading="lazy" onerror="const fallback=this.parentElement?.querySelector('.photo-fallback'); if(fallback)fallback.style.display='flex'; this.remove();">
            <span class="photo-fallback" style="display:none">${initials(p.role)}</span>
          </div>
          <div class="num">${p.number || ''}</div>
@@ -927,7 +921,7 @@ const players = [
   window.__adaRefresh=()=>{
      // O cartão do próximo jogo deve atualizar mesmo que outro quadro falhe.
      for(const render of [renderNextGame,renderNextTraining,renderCalendar,renderGamesArea,()=>window.__adaParentFeatures?.()]){
-       try{render()}catch(error){console.error('Falha numa secção ao atualizar a agenda:',error)}
+       try{render()}catch(error){window.__adaReportError?window.__adaReportError('Agenda: atualização de secção',error):console.error('Falha numa secção ao atualizar a agenda:',error)}
      }
    };
   window.__adaTrainingDefaults=()=>{const out=[];for(let d=new Date(seasonStart);d<=seasonEnd;d.setDate(d.getDate()+1))if(isTrainingDay(d))out.push({data:localDateKey(d),hora:'18:00–19:30',local:'Campo CS Argoncilhe',descricao:'Trabalho Técnico-tático'});return out};
@@ -955,7 +949,7 @@ const players = [
     <button type="button" id="openCoachPanel" class="management-link" aria-label="Acesso à gestão da equipa">Acesso de gestão</button>
   </div>
 </footer>
-<div class="ada-release-footer" aria-label="Informações da versão"><span>Versão 28 · Restauro de 16/10/2026</span><span id="adaLastUpdate">Última atualização: a consultar…</span></div>
+<div class="ada-release-footer" aria-label="Informações da versão"><span>Versão 29 · Estabilidade e integridade</span><span id="adaLastUpdate">Última atualização: a consultar…</span></div>
 <style id="ada-logout-waze-v28">.ada-nav-links{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ada-nav-links .ada-gps-link{margin-top:8px}#adaNoticeCenter[hidden],#adaMatchDetail[hidden],#adaWeekAgenda[hidden],#adaParentNextGames[hidden]{display:none!important}</style><style id="ada-four-parent-v28">.ada-parent-feature{margin:15px 0;padding:16px;border:1px solid #444;border-radius:14px;background:#1d1d1d;color:#fff}.ada-parent-feature[hidden]{display:none!important}.ada-parent-feature h3{margin:0 0 14px}.ada-feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ada-feature-grid>div{padding:10px;border:1px solid #444;border-radius:10px;min-width:0;overflow-wrap:anywhere}.ada-feature-grid small{display:block;color:#bbb;margin-bottom:5px}.ada-feature-note{font-size:13px;color:#ccc;line-height:1.5}.ada-agenda-line{display:grid;grid-template-columns:90px 1fr;gap:10px;padding:12px 0;border-top:1px solid #444}.ada-notice-entry{padding:12px 0;border-top:1px solid #444}.ada-notice-entry p{white-space:normal;overflow-wrap:anywhere}.ada-ack-summary{padding:12px;border:1px solid #555;border-radius:10px;font-weight:700}@media(max-width:440px){.ada-feature-grid{grid-template-columns:1fr}}</style><style id="ada-communications-groups-v28">#adaNoticeCenter .ada-communications-group{padding:15px;margin-top:14px;border:1px solid #4c4c4c;border-radius:12px;background:#151515}#adaNoticeCenter .ada-communications-changes{border-left:4px solid #e1aa45}#adaNoticeCenter .ada-communications-other{border-left:4px solid #777}#adaNoticeCenter .ada-communications-group h4{margin:0 0 10px;font-size:16px}#adaNoticeCenter .ada-communications-group .ada-notice-entry:first-of-type{border-top:0}</style><style id="ada-parent-experience-style">.ada-parent-help,.ada-parent-next-games{margin:14px 0;padding:15px;border:1px solid #444;border-radius:14px;background:#1d1d1d;color:#fff}.ada-parent-help p{margin:7px 0 0;line-height:1.5;color:#ddd}.ada-parent-next-games[hidden]{display:none!important}.ada-parent-next-games h3{margin:0 0 12px}.ada-parent-game{padding:12px 0;border-top:1px solid #444;line-height:1.5}.ada-gps-link{display:inline-block;margin-top:8px;padding:8px 12px;border:1px solid #888;border-radius:9px;color:#fff;text-decoration:none;font-weight:600}</style><style id="ada-v28-center-events">
 .hero-grid>.season{text-align:center!important;align-items:center!important}
 .hero-grid>.season>div{text-align:center!important;display:flex;flex-direction:column;align-items:center}
@@ -1018,11 +1012,11 @@ const players = [
    try{
      if('serviceWorker' in navigator){
        const reg=await navigator.serviceWorker.getRegistration();
-       if(reg) await reg.update();
+       if(reg) await Promise.race([reg.update(),new Promise(resolve=>setTimeout(resolve,4000))]);
      }
    }catch(e){console.warn('Atualização da aplicação:',e)}
    const url=new URL(window.location.href);
-   url.searchParams.set('v','20261016-v28-logout-waze-'+Date.now());
+   url.searchParams.set('v','20261127-v29-'+Date.now());
    window.location.replace(url.toString());
  }
  refreshBtn?.addEventListener('click',refreshApp);
@@ -1033,7 +1027,7 @@ if ('serviceWorker' in navigator) {
   // A new service worker takes control without forcing a reload while forms are open.
   window.addEventListener('load', async()=>{
     try{
-      const reg=await navigator.serviceWorker.register('./sw.js?v=20261107-v28-whatsapp-match',{updateViaCache:'none'});
+      const reg=await navigator.serviceWorker.register('./sw.js?v=20261127-v29',{updateViaCache:'none'});
       await reg.update();
     }catch(e){console.warn('Service Worker:',e)}
   });
@@ -1057,15 +1051,26 @@ let saving=false, formDirty=false, previousVersion=null, loadedRevision=null;
 let editingGame=-1, editingTraining=-1;
 let editingNotice=-1;
 const copy=v=>JSON.parse(JSON.stringify(v));
-function pendingForms(){return ['adminGameDate','adminGameTime','adminGamePlace','adminGameOpponent','adminGameDescription','adminGameConcentration','adminTrainingDate','adminTrainingTime','adminTrainingPlace','adminTrainingDescription','adminNoticeTitle','adminNoticeText','adaNoticeExpiry'].some(id=>document.getElementById(id)?.value.trim())||!!document.getElementById('adaNoticePinned')?.checked}
-function hasDraft(){return formDirty||currentUser?.app_metadata?.role==='coach'&&pendingForms()||!!lastPublishedContent&&JSON.stringify(content)!==JSON.stringify(lastPublishedContent)}
-function draftStatus(){setStatus('adaSaveState',saving?'A guardar…':hasDraft()?'Alterações por guardar':'Sem alterações pendentes');renderWhatsAppSharing()}
+function pendingForms(){return ['adminGameDate','adminGameTime','adminGamePlace','adminGameOpponent','adminGameDescription','adminGameConcentration','adminTrainingDate','adminTrainingTime','adminTrainingPlace','adminTrainingDescription','adminNoticeTitle','adminNoticeText','adaNoticeExpiry','adminCancelTrainingDate'].some(id=>document.getElementById(id)?.value.trim())||!!document.getElementById('adaNoticePinned')?.checked}
+function hasDraft(){return currentUser?.app_metadata?.role==='coach'&&(formDirty||pendingForms()||!!lastPublishedContent&&JSON.stringify(content)!==JSON.stringify(lastPublishedContent))}
+function draftStatus(){setStatus('adaSaveState',saving?'A guardar…':hasDraft()?'Alterações por guardar':'Sem alterações pendentes');renderWhatsAppSharing();updateDiagnostics()}
 window.addEventListener('beforeunload',e=>{if(hasDraft()){e.preventDefault();e.returnValue=''}});
-document.addEventListener('input',e=>{if(e.target.closest('#gestao-equipa')){formDirty=true;draftStatus()}});
-document.addEventListener('change',e=>{if(e.target.closest('#gestao-equipa')){formDirty=true;draftStatus()}});
+document.addEventListener('input',e=>{if(e.target.closest('#gestao-equipa')&&e.target.id!=='adaConvocationGame'){formDirty=true;draftStatus()}});
+document.addEventListener('change',e=>{if(e.target.closest('#gestao-equipa')&&e.target.id!=='adaConvocationGame'){formDirty=true;draftStatus()}});
 let currentUser=null;
 let contentLoadState="pending";
-let contentLoadRequest=null;
+let contentLoadRequest=null,lastSyncAt=null,realtimeStatus='Por ligar';
+const diagnosticErrors=[];
+function recordDiagnostic(section,error){console.error(section,error);diagnosticErrors.unshift({section,at:new Date()});if(diagnosticErrors.length>15)diagnosticErrors.pop();updateDiagnostics()}
+function updateDiagnostics(){
+ const el=document.getElementById('adaDiagnosticState');if(!el||currentUser?.app_metadata?.role!=='coach')return;
+ const rows=[['Versão','V29'],['Dados online',contentLoadState==='ready'?'Confirmados':contentLoadState==='error'?'Falha na leitura':'A consultar'],['Última leitura confirmada',lastSyncAt?lastSyncAt.toLocaleString('pt-PT'):'Ainda não confirmada'],['Sessão','Treinador'],['Tempo real',realtimeStatus],['Rascunho',hasDraft()?'Alterações por guardar':'Sem alterações pendentes'],['Jogos publicados',String(published().games.length)],['Erros registados nesta sessão',String(diagnosticErrors.length)]];
+ el.replaceChildren(...rows.map(([label,value])=>{const line=document.createElement('p');line.textContent=label+': '+value;return line}));
+ for(const item of diagnosticErrors){const line=document.createElement('p');line.textContent=item.at.toLocaleTimeString('pt-PT')+' · '+item.section;el.append(line)}
+}
+window.__adaReportError=recordDiagnostic;
+window.addEventListener('error',()=>recordDiagnostic('Erro JavaScript','Falha de execução'));
+window.addEventListener('unhandledrejection',()=>recordDiagnostic('Operação assíncrona','Falha de execução'));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const $=id=>document.getElementById(id);
 function setStatus(id,msg){const e=$(id);if(e)e.textContent=msg||""}
@@ -1088,14 +1093,13 @@ function setParentAccess(logged){
  for(const id of ["gamesContent","calendarContent"]){
   const el=$(id);if(el)el.classList.toggle("private-hidden-content",!logged);
  }
+ for(const id of ["adaExportGames","adaExportHint"]){const el=$(id);if(el)el.style.display=logged?"":"none"}
  window.__adaParentLoggedIn=!!logged;
- window.__adaRenderParentNextGames?.();
- window.__adaParentFeatures?.();
- renderAdaNoticeCenter();
- syncCoachPushTestButton();
+ for(const render of [()=>window.__adaRenderParentNextGames?.(),()=>window.__adaParentFeatures?.(),renderAdaNoticeCenter,syncCoachPushTestButton]){try{render()}catch(e){recordDiagnostic("Sessão: atualização de secção",e)}}
 }
 function showParentSession(){setParentAccess(true)}
-function hideParentSession(){setParentAccess(false)}
+function discardLocalEditor(){formDirty=false;previousVersion=null;editingGame=-1;editingTraining=-1;editingNotice=-1;for(const kind of ['Game','Training'])if($('adaCancel'+kind))clearEditor(kind);if($('adaNoticeExpiry'))resetNoticeEditor();if($('adminCancelTrainingDate'))$('adminCancelTrainingDate').value='';}
+function hideParentSession(){setParentAccess(false);$("gestao-equipa")?.classList.remove("show");renderConvocationText();renderConvocationAthletes();$("coachAckList")?.replaceChildren();setStatus("adaCoachAckSummary","");}
 function setAuthError(msg){const e=$("fase3AuthError");if(e)e.textContent=msg||""}
 async function getClient(){
  if(client)return client;
@@ -1103,7 +1107,7 @@ async function getClient(){
   client=window.supabase.createClient(window.SUPABASE_URL,window.SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   client.auth.onAuthStateChange((event,session)=>{
    try{
-    if(event==="SIGNED_OUT"){currentUser=null;hideParentSession();$("gestao-equipa")?.classList.remove("show");return}
+    if(event==="SIGNED_OUT"){currentUser=null;discardLocalEditor();if(lastPublishedContent)content=copy(lastPublishedContent);hideParentSession();return}
     if(session?.user&&["INITIAL_SESSION","SIGNED_IN","TOKEN_REFRESHED","USER_UPDATED"].includes(event)){
      currentUser=session.user;showParentSession();
      if(contentLoadState!=="ready")setTimeout(()=>{void loadContent()},0);
@@ -1115,20 +1119,35 @@ async function getClient(){
  throw new Error("Supabase não configurado.")
 }
 function normalizeGames(arr){
- return (Array.isArray(arr)?arr:[]).map(j=>({date:(j.date||j.data||"").includes("/")?(j.date||j.data).split("/").reverse().join("-"):(j.date||j.data||""),activity:j.activity||`${j.tipo||"Jogo"} · ${j.adversario||""}`,time:j.time||j.hora||"A confirmar",place:j.place||j.local||"",description:j.description||j.descricao||"—",concentracao:j.concentracao||j.concentration||"",adversario:j.adversario||"",casaFora:j.casaFora||"C",tipo:j.tipo||"Jogo",filterType:(j.tipo||"jogo").toLowerCase()})).filter(x=>x.date)}
+ return (Array.isArray(arr)?arr:[]).filter(j=>j&&typeof j==='object').map(j=>{
+  const date=dateISO(j.date||j.data),tipo=String(j.tipo||'Jogo'),adversario=String(j.adversario||j.opponent||''),venue=String(j.casaFora||'').toUpperCase();
+  const casaFora=venue==='F'||venue==='FORA'||(!venue&&/^Fora\s*·/i.test(String(j.place||'')))?'F':'C';
+  return {date,activity:j.activity||`${tipo} · ${adversario}`,time:String(j.time||j.hora||'A confirmar'),place:String(j.place||j.local||''),description:j.description||j.descricao||'—',concentracao:j.concentracao||j.concentration||'',adversario,casaFora,tipo,filterType:tipo.toLowerCase()};
+ }).filter(x=>validDateISO(x.date));
+}
+function prepareContent(x){
+ if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Formato inválido das publicações online.');
+ const value=Object.assign({notices:[],trainings:[],cancelledTrainings:[],convocation:'',convocationAthletes:[],scheduleChanges:[]},copy(x));
+ for(const key of ['notices','trainings','cancelledTrainings','convocationAthletes','scheduleChanges'])if(!Array.isArray(value[key]))throw Error('Formato inválido: '+key);
+ if(value.games==null)value.games=copy(window.__adaBuiltInGames||[]);
+ if(!Array.isArray(value.games))throw Error('Formato inválido: jogos');
+ const dates=new Set(value.trainings.map(t=>dateISO(t.date||t.data)));
+ const canceled=new Set([...value.cancelledTrainings.map(dateISO),...((window.__adaBuiltInCanceled||[]).map(dateISO))]);
+ value.trainings=[...value.trainings,...(window.__adaTrainingDefaults?.()||[]).filter(t=>!dates.has(t.data)&&!canceled.has(t.data))].sort((a,b)=>dateISO(a.date||a.data).localeCompare(dateISO(b.date||b.data)));
+ return value;
+}
+function published(){return window.__teamContent||{notices:[],games:[],trainings:[],cancelledTrainings:[],convocation:'',convocationAthletes:[],scheduleChanges:[]}}
 function publicContent(x){
- content=Object.assign({notices:[],games:[],trainings:[],cancelledTrainings:[],convocation:"",convocationAthletes:[]},x||{}); window.__teamContent=content; window.__remoteCanceledTrainings=content.cancelledTrainings||[];
- // Preserve the built-in calendar fixtures if no online games have been configured yet.
- if(Array.isArray(content.games) && content.games.length){window.__adaSetGames?.(normalizeGames(content.games));}
- try{window.__adaRefresh?.()}catch(e){console.error('Erro ao atualizar calendário:',e)}
- renderConvocationText();
- try{window.renderNotices(content.notices||[], !!currentUser)}catch(e){console.error('Erro nos avisos:',e)}
- renderConvocationAthletes();
- renderAdaNoticeCenter();
+ content=prepareContent(x);window.__teamContent=copy(content);window.__remoteCanceledTrainings=published().cancelledTrainings;
+ window.__adaSetGames?.(normalizeGames(published().games));
+ for(const render of [()=>window.__adaRefresh?.(),renderConvocationText,()=>window.renderNotices(published().notices,!!currentUser),renderConvocationAthletes,renderAdaNoticeCenter]){
+  try{render()}catch(e){recordDiagnostic('Atualização de secção',e)}
+ }
 }
 function renderAdaNoticeCenter(){
  const box=$("adaNoticeCenter");if(!box)return;box.hidden=!currentUser;if(!currentUser){box.replaceChildren();return}
-  if(contentLoadState!=="ready"){
+  const content=published();
+  if(!lastPublishedContent&&contentLoadState!=="ready"){
     box.innerHTML='<h3>🔔 Centro de comunicações</h3><p class="muted" role="status">'+
       (contentLoadState==="error"?'Falha ao obter as comunicações. As publicações online não foram alteradas.':'A carregar as comunicações publicadas…')+
       '</p>'+
@@ -1145,8 +1164,10 @@ function renderAdaNoticeCenter(){
  const archived=(content.notices||[]).filter(n=>n.archived||window.adaNoticeExpired(n));
  if(archived.length)entries.push('<details><summary>Histórico de avisos ('+archived.length+')</summary>'+archived.map(n=>'<div class="ada-notice-entry"><strong>'+escapeAdaNotice(n.title||'Aviso')+'</strong><p>'+escapeAdaNotice(n.text||'')+'</p></div>').join('')+'</details>');
  if(!convocationExpired(content)&&String(content.convocation||"").trim())entries.push('<div class="ada-notice-entry"><strong>📋 Convocatória atual</strong><p>'+escapeAdaNotice(content.convocation)+'</p></div>');
- box.innerHTML='<h3>🔔 Centro de comunicações</h3><div class="ada-communications-group ada-communications-changes"><h4>⚽ Alterações a jogos e treinos</h4><p class="ada-feature-note">Alterações publicadas nos últimos 30 dias.</p>'+(changeEntries.length?changeEntries.join(""):'<p class="muted">Sem alterações recentes a jogos ou treinos.</p>')+'</div><div class="ada-communications-group ada-communications-other"><h4>📢 Outras comunicações</h4>'+(entries.length?entries.join(""):'<p class="muted">Sem outras comunicações publicadas.</p>')+'</div>';
+ const warning=contentLoadState==='error'?'<p role="status">Sem ligação à versão online. A mostrar a última informação confirmada. <button type="button" class="private-btn" id="retryCommunications">Tentar novamente</button></p>':'';
+ box.innerHTML='<h3>🔔 Centro de comunicações</h3>'+warning+'<div class="ada-communications-group ada-communications-changes"><h4>⚽ Alterações a jogos e treinos</h4><p class="ada-feature-note">Alterações publicadas nos últimos 30 dias.</p>'+(changeEntries.length?changeEntries.join(""):'<p class="muted">Sem alterações recentes a jogos ou treinos.</p>')+'</div><div class="ada-communications-group ada-communications-other"><h4>📢 Outras comunicações</h4>'+(entries.length?entries.join(""):'<p class="muted">Sem outras comunicações publicadas.</p>')+'</div>';
 }
+function adaAttribute(v){return String(v??'').replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function escapeAdaNotice(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])).replace(/\n/g,"<br>")}
 function lisbonMinute(now=Date.now()){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now)).replace(' ','T')}
 function gameExpiry(g){
@@ -1198,7 +1219,7 @@ document.addEventListener('click',e=>{
  const url='https://wa.me/?text='+encodeURIComponent(convocationWhatsAppMessage(button.id==='adaRemindWhatsApp'));
  window.open(url,'_blank','noopener,noreferrer');
 });
-function renderConvocationText(){const d=$('convocationText');if(d)d.textContent=!currentUser?'Entre na Área dos Pais para consultar a convocatória.':convocationExpired(content)?'O jogo anterior terminou. Aguarda a convocatória para o próximo jogo.':content.convocation||'Ainda não foi publicada uma convocatória.'}
+function renderConvocationText(){const content=published();const d=$('convocationText');if(d)d.textContent=!currentUser?'Entre na Área dos Pais para consultar a convocatória.':convocationExpired(content)?'O jogo anterior terminou. Aguarda a convocatória para o próximo jogo.':content.convocation||'Ainda não foi publicada uma convocatória.'}
 function resetExpiredConvocation(){
  if(!convocationExpired(content))return false;
  content.convocation='';content.convocationAthletes=[];delete content.convocationMatchKey;delete content.convocationEndsAt;
@@ -1207,12 +1228,9 @@ function resetExpiredConvocation(){
 setInterval(()=>{
  renderWhatsAppSharing();
  renderConvocationText();renderAdaNoticeCenter();
- if(convocationExpired(content)){
-  renderConvocationAthletes();
-  if(currentUser?.app_metadata?.role==='coach'&&!saving&&!formDirty&&editingGame<0&&editingTraining<0&&editingNotice<0)renderAdmin();
- }
+ if(convocationExpired(published()))renderConvocationAthletes();
 },15000);
-function convocationEventId(){
+function convocationEventId(content=published()){
  const raw=[content.convocation||"",...(Array.isArray(content.convocationAthletes)?content.convocationAthletes:[])].join("|").trim();
  if(!raw)return "convocation-main";
  let h=2166136261;
@@ -1222,11 +1240,14 @@ function convocationEventId(){
 async function loadAcknowledgements(){
  if(!currentUser)return;
  const box=$("convocationAthletes"); if(!box)return;
+ const userId=currentUser.id,eventId=convocationEventId();
  try{
-  const c=await getClient(),r=await c.from("team_convocation_ack").select("athlete,acknowledged").eq("event_id",convocationEventId()).eq("user_id",currentUser.id);
+  const c=await getClient(),r=await c.from("team_convocation_ack").select("athlete,acknowledged").eq("event_id",eventId).eq("user_id",userId);
+  if(currentUser?.id!==userId||convocationEventId()!==eventId)return;
   if(r.error)throw r.error;
   const map={};(r.data||[]).forEach(x=>map[x.athlete]=!!x.acknowledged);
   box.querySelectorAll("[data-athlete]").forEach(b=>{
+   if(b.disabled)return;
    const active=!!map[b.dataset.athlete];
    b.classList.toggle("active",active);
    b.textContent=active?"✓ Tomei conhecimento · Desfazer":"☐ Tomei conhecimento";
@@ -1239,18 +1260,19 @@ async function loadAcknowledgements(){
  }
 }
 function renderConvocationAthletes(){
+ const content=published();
  const box=$("convocationAthletes"); if(!box)return;
  if(convocationExpired(content)){box.replaceChildren();return}
  const arr=Array.isArray(content.convocationAthletes)?content.convocationAthletes.filter(Boolean):[];
  if(!arr.length){box.innerHTML=currentUser?'<div class="muted">O treinador ainda não indicou os atletas convocados.</div>':'';return}
  if(!currentUser){box.innerHTML='<div class="notice-login-hint">Entre na Área dos Pais para indicar que tomou conhecimento da convocatória.</div>';return}
- box.innerHTML=arr.map(name=>`<div class="convocation-athlete"><span class="athlete-name">${name}</span><button type="button" class="ack-btn" data-athlete="${String(name).replace(/"/g,'&quot;')}" aria-pressed="false" title="Clique para confirmar que tomou conhecimento">☐ Tomei conhecimento</button></div>`).join('');
+ box.innerHTML=arr.map(name=>`<div class="convocation-athlete"><span class="athlete-name">${escapeAdaNotice(name)}</span><button type="button" class="ack-btn" data-athlete="${adaAttribute(name)}" aria-pressed="false" title="Clique para confirmar que tomou conhecimento">☐ Tomei conhecimento</button></div>`).join('');
  loadAcknowledgements();
 }
 async function acknowledgeAthlete(name,button){
- if(convocationExpired(content)){renderConvocationAthletes();return}
+ if(convocationExpired(published())){renderConvocationAthletes();return}
  if(!currentUser){openLogin();return}
- if(!name||!button)return;
+ if(!name||!button||button.disabled)return;
  const wasActive=button.classList.contains("active");
  const oldText=button.textContent;
  button.disabled=true;button.textContent="A guardar…";setStatus("ackStatus","");
@@ -1268,7 +1290,7 @@ async function acknowledgeAthlete(name,button){
   if(existing.error)throw existing.error;
 
   let r;
-  if(existing.data?.acknowledged || wasActive){
+  if(existing.data?.acknowledged){
    // Não usamos DELETE: a política RLS atual permite UPDATE ao pai, mas não DELETE.
    r=await c.from("team_convocation_ack")
     .update({acknowledged:false,updated_at:new Date().toISOString(),user_email})
@@ -1291,11 +1313,12 @@ async function acknowledgeAthlete(name,button){
      .update({user_email,acknowledged:true,updated_at:payload.updated_at})
      .eq("event_id",event_id)
      .eq("user_id",user_id)
-     .eq("athlete",name);
+     .eq("athlete",name).select("acknowledged").maybeSingle();
    }else{
-    r=await c.from("team_convocation_ack").insert(payload);
+    r=await c.from("team_convocation_ack").insert(payload).select("acknowledged").maybeSingle();
    }
    if(r.error)throw r.error;
+   if(r.data?.acknowledged!==true)throw Error("O servidor não confirmou a leitura.");
    button.classList.add("active");
    button.textContent="✓ Tomei conhecimento · Desfazer";
    button.setAttribute("aria-pressed","true");
@@ -1314,7 +1337,7 @@ async function acknowledgeAthlete(name,button){
 async function loadContent(){
  if(saving||(contentLoadState==="ready"&&hasDraft()))return false;
  if(contentLoadRequest)return contentLoadRequest;
- contentLoadState="loading";renderAdaNoticeCenter();
+ if(!lastPublishedContent){contentLoadState="loading";renderAdaNoticeCenter();}
  contentLoadRequest=(async()=>{
   try{
    const c=await getClient();let r=null;
@@ -1329,18 +1352,24 @@ async function loadContent(){
      throw Error("O servidor não devolveu as publicações.");
     }catch(e){if(attempt===1)throw e;await delay(750)}
    }
-   if(saving||(lastPublishedContent&&hasDraft())){contentLoadState="ready";renderAdaNoticeCenter();return false}
+   if(saving||(lastPublishedContent&&hasDraft())){if(lastPublishedContent)contentLoadState="ready";renderAdaNoticeCenter();return false}
    if(!r?.data?.content)throw Error("Publicações online não confirmadas.");
+   if(loadedRevision&&r.data.updated_at&&Date.parse(r.data.updated_at)<Date.parse(loadedRevision))return false;
+   if(lastPublishedContent&&sameRevision(r.data.updated_at,loadedRevision)&&contentLoadState==='ready'){lastSyncAt=new Date();updateDiagnostics();return true;}
+   const checked=prepareContent(r.data.content);
    loadedRevision=r.data.updated_at||null;
    contentLoadState="ready";
-   publicContent(r.data.content);
+   publicContent(checked);
    lastPublishedContent=copy(content);
+   lastSyncAt=new Date();
+   if(currentUser?.app_metadata?.role==='coach'&&$("gestao-equipa")?.classList.contains("show"))renderAdmin();
+   updateDiagnostics();
    const status=document.querySelector("#avisos .section-head .muted");
    if(status)status.textContent=r.data.updated_at?"Atualizado: "+new Date(r.data.updated_at).toLocaleString("pt-PT"):"Atualizado online";
    return true;
   }catch(e){
    console.error("Comunicações:",e);
-   if(contentLoadState!=="ready")contentLoadState="error";
+   contentLoadState="error";recordDiagnostic("Ligação online",e);
    const status=document.querySelector("#avisos .section-head .muted");
    if(status)status.textContent="Falha no carregamento online";
    renderAdaNoticeCenter();
@@ -1392,10 +1421,7 @@ function showCoach(){
  const role=currentUser?.app_metadata?.role||"parent";
  if(role!=="coach"){ openLogin(); return; }
  $("gestao-equipa")?.classList.add("show");
- if(!formDirty)resetExpiredConvocation();
- if(!content.games?.length)content.games=copy(window.__adaBuiltInGames||[]);
- const dates=new Set((content.trainings||[]).map(t=>dateISO(t.date||t.data)));
- content.trainings=[...(content.trainings||[]),...(window.__adaTrainingDefaults?.()||[]).filter(t=>!dates.has(t.data)&&!(content.cancelledTrainings||[]).includes(t.data))].sort((a,b)=>dateISO(a.date||a.data).localeCompare(dateISO(b.date||b.data)));
+ if(contentLoadState!=="ready")setStatus("adminSaveStatus","Dados online ainda não confirmados. Atualize antes de guardar.");
  $("gestao-equipa")?.scrollIntoView({behavior:"smooth"});
  renderAdmin();
  loadCoachAcknowledgements();
@@ -1433,8 +1459,7 @@ async function save(){
   if(!r.data?.length)throw Error('A versão online mudou durante a gravação. O rascunho foi mantido.');
   previousVersion=previousContent;loadedRevision=savedAt;formDirty=false;
   content=payload;
-  lastPublishedContent=JSON.parse(JSON.stringify(payload));
-  publicContent(payload);
+  publicContent(payload);lastPublishedContent=copy(content);lastSyncAt=new Date();updateDiagnostics();
   setStatus('adaSaveState','Guardado às '+new Date(savedAt).toLocaleTimeString('pt-PT'));
   $('adaRestorePrevious').disabled=false;
   const el=document.querySelector("#avisos .section-head .muted");
@@ -1474,10 +1499,21 @@ async function publishConvocation(){
  try{
   const c=await getClient(),before=await c.from('team_content').select('content,updated_at').eq('id','main').maybeSingle();
   if(before.error)throw before.error;
-  const remote=before.data?.content||{};
-  if(fields.some(k=>JSON.stringify(remote[k]??null)!==JSON.stringify(lastPublishedContent?.[k]??null)))throw Error('A convocatória online mudou. O seu texto foi mantido; copie-o antes de atualizar a página.');
+  if(!before.data||!sameRevision(before.data.updated_at,loadedRevision))throw Error('A versão online mudou ou não foi confirmada. O rascunho foi mantido; atualize antes de publicar.');
+  const remote=before.data.content||{};
   const at=new Date().toISOString(),payload={...remote,updated_at:at};
   for(const k of fields){if(draft[k]!==undefined)payload[k]=draft[k];else delete payload[k]}
+  if(draft.convocationMatchKey){
+   const linked=(draft.games||[]).find(g=>g.adaMatchKey===draft.convocationMatchKey);
+   if(!linked)throw Error('O jogo associado não existe no calendário.');
+   const publishedGames=Array.isArray(remote.games)?copy(remote.games):copy(window.__adaBuiltInGames||[]);
+   const matches=publishedGames.map((g,i)=>({g,i})).filter(({g})=>g.adaMatchKey===linked.adaMatchKey||dateISO(g.date||g.data)===dateISO(linked.date||linked.data)&&String(g.adversario||g.opponent||'').trim()===String(linked.adversario||linked.opponent||'').trim());
+   if(matches.length!==1)throw Error('Guarde primeiro o jogo no calendário antes de publicar a convocatória.');
+   const {g,i}=matches[0],withoutKey=o=>{const c=copy(o);delete c.adaMatchKey;return JSON.stringify(c)};
+   if(withoutKey(g)!==withoutKey(linked))throw Error('Existem alterações ao jogo por guardar. Use Guardar tudo ou publique primeiro o calendário.');
+   if(g.adaMatchKey&&g.adaMatchKey!==linked.adaMatchKey)throw Error('O identificador do jogo mudou. Volte a escolher o jogo.');
+   publishedGames[i]={...g,adaMatchKey:linked.adaMatchKey};payload.games=publishedGames;
+  }
   let q;
   if(before.data){q=c.from('team_content').update({content:payload,updated_at:at}).eq('id','main');q=before.data.updated_at?q.eq('updated_at',before.data.updated_at):q.is('updated_at',null)}
   else q=c.from('team_content').insert({id:'main',content:payload,updated_at:at});
@@ -1581,7 +1617,7 @@ async function sendPushForContentChange(oldC,newC){
  const token=freshSession?.session?.access_token;
  if(!token)throw new Error("A sessão expirou antes do envio. Volte a iniciar sessão.");
  const msg=getContentChangeNotification(oldC,newC);
- const r=await fetch(window.PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(msg)});
+ const r=await fetch(window.PUSH_FUNCTION_URL,{signal:AbortSignal.timeout(15000),method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(msg)});
  const data=await r.json().catch(()=>({}));
  if(!r.ok)throw new Error(data.error||("HTTP "+r.status));
  return data;
@@ -1606,15 +1642,18 @@ async function sendTestPush(){
 async function loadCoachAcknowledgements(){
  const box=$("coachAckList"),summary=$("adaCoachAckSummary");if(!box)return;
  if(currentUser?.app_metadata?.role!=="coach"){box.textContent="Acesso reservado ao treinador.";if(summary)summary.textContent="";return}
- const athletes=[...new Set((Array.isArray(content.convocationAthletes)?content.convocationAthletes:[]).map(v=>String(v||"").trim()).filter(Boolean))];
+ const content=published();
+ const athletes=convocationExpired(content)?[]:[...new Set((Array.isArray(content.convocationAthletes)?content.convocationAthletes:[]).map(v=>String(v||"").trim()).filter(Boolean))];
  if(!athletes.length){box.textContent="Sem atletas convocados.";if(summary)summary.textContent="Sem convocatória ativa.";return}
  try{
- const c=await getClient(),r=await c.from("team_convocation_ack").select("athlete,user_email,acknowledged,updated_at").eq("event_id",convocationEventId()).eq("acknowledged",true).order("updated_at",{ascending:false});
+ const userId=currentUser.id,eventId=convocationEventId();
+ const c=await getClient(),r=await c.from("team_convocation_ack").select("athlete,user_email,acknowledged,updated_at").eq("event_id",eventId).eq("acknowledged",true).order("updated_at",{ascending:false});
+ if(currentUser?.id!==userId||currentUser?.app_metadata?.role!=="coach"||convocationEventId()!==eventId)return;
  if(r.error)throw r.error;
  const rows=(r.data||[]).filter(x=>athletes.includes(x.athlete)),confirmed=new Set(rows.map(x=>x.athlete));
  if(summary)summary.textContent=confirmed.size+" de "+athletes.length+" atletas convocados com leitura confirmada · "+(athletes.length-confirmed.size)+" sem confirmação.";
  box.innerHTML=athletes.map(name=>{const record=rows.find(x=>x.athlete===name);return '<div class="admin-row coach-ack-row"><div><div class="ack-athlete">'+escapeAdaNotice(name)+'</div><div class="ack-user">'+(record?'✓ Leitura confirmada'+(record.user_email?' · '+escapeAdaNotice(record.user_email):''):'⏳ Sem confirmação de leitura')+'</div></div><div class="ack-date">'+(record?.updated_at?new Date(record.updated_at).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short"}):"")+'</div></div>'}).join("");
- }catch(e){box.textContent="Não foi possível consultar as confirmações.";if(summary)summary.textContent="Resumo indisponível."}
+ }catch(e){if(currentUser?.app_metadata?.role!=="coach")return;box.textContent="Não foi possível consultar as confirmações.";if(summary)summary.textContent="Resumo indisponível."}
 }
 
 function renderAdmin(){
@@ -1628,7 +1667,7 @@ function renderAdmin(){
  if($("adminConvocationAthletes"))$("adminConvocationAthletes").value=(content.convocationAthletes||[]).join("\n");
  renderConvocationEditor();
  loadCoachAcknowledgements();
- enhanceAdminRows();draftStatus();
+ enhanceAdminRows();draftStatus();updateDiagnostics();
 }
 function ensureEditorTools(){
  if($('adaSaveState'))return;
@@ -1637,6 +1676,8 @@ function ensureEditorTools(){
  const bar=document.createElement('div');bar.className='admin-card';
  bar.innerHTML='<strong id="adaSaveState" role="status" aria-live="polite"></strong><p>As alterações só ficam disponíveis para os pais depois de guardar.</p><button type="button" id="adaRestorePrevious" disabled>Recuperar gravação anterior desta sessão</button>';
  $('gestao-equipa').prepend(bar);
+ const diagnostics=document.createElement('details');diagnostics.className='admin-card';diagnostics.innerHTML='<summary>Diagnóstico da aplicação · V29</summary><div id="adaDiagnosticState" aria-live="polite"></div><button type="button" id="adaDiagnosticRefresh">Verificar ligação online</button><p class="muted">Diagnóstico local, sem dados pessoais. Não envia notificações nem altera dados.</p>';
+ bar.after(diagnostics);$('adaDiagnosticRefresh').addEventListener('click',async()=>{if(hasDraft()){setStatus('adminSaveStatus','Guarde ou descarte o rascunho antes de verificar a ligação.');return}await loadContent();updateDiagnostics()});
  for(const kind of ['Game','Training']){
   const button=$('adminAdd'+kind),cancel=document.createElement('button');
   cancel.type='button';cancel.id='adaCancel'+kind;cancel.textContent='Cancelar edição';cancel.hidden=true;button.after(cancel);
@@ -1722,7 +1763,7 @@ async function clearPublishedConvocation(){
  try{
   const c=await getClient(),before=await c.from('team_content').select('content,updated_at').eq('id','main').maybeSingle();if(before.error)throw before.error;if(!before.data)throw Error('Não foi encontrada a versão online.');
   const fields=['convocation','convocationAthletes','convocationMatchKey','convocationEndsAt'];
-  if(lastPublishedContent&&fields.some(k=>JSON.stringify(before.data.content?.[k]??null)!==JSON.stringify(lastPublishedContent[k]??null)))throw Error('A convocatória foi alterada noutro dispositivo. Atualize a página e reveja-a antes de apagar.');
+  if(!sameRevision(before.data.updated_at,loadedRevision))throw Error('Os dados online foram alterados noutro dispositivo. Atualize a página e reveja-a antes de apagar.');
   const payload={...before.data.content,convocation:'',convocationAthletes:[],updated_at:new Date().toISOString()};delete payload.convocationMatchKey;delete payload.convocationEndsAt;
   let q=c.from('team_content').update({content:payload,updated_at:payload.updated_at}).eq('id','main');q=before.data.updated_at?q.eq('updated_at',before.data.updated_at):q.is('updated_at',null);const result=await q.select('content,updated_at');if(result.error)throw result.error;if(!result.data?.length)throw Error('Os dados mudaram durante a operação. Tente novamente.');
   const draft={...content,convocation:'',convocationAthletes:[]};delete draft.convocationMatchKey;delete draft.convocationEndsAt;
@@ -1737,7 +1778,8 @@ function enhanceAdminRows(){
   for(const action of ['edit','duplicate']){const b=document.createElement('button');b.type='button';b.textContent=action==='edit'?'Editar':'Duplicar';b.setAttribute('data-'+action+'-'+kind,i);del.before(b)}
  });
 }
-function dateISO(value){const s=String(value||'');return s.includes('/')?s.split('/').reverse().join('-'):s}
+function dateISO(value){const s=String(value||'').trim();const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):s}
+function validDateISO(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split('-').map(Number),v=new Date(Date.UTC(y,m-1,d));return v.getUTCFullYear()===y&&v.getUTCMonth()===m-1&&v.getUTCDate()===d}
 function openEditor(kind,i,duplicate){
  const list=kind==='Game'?content.games:content.trainings,g=list[i];if(!g)return;
  if((editingGame>=0||editingTraining>=0)&&!confirm('Descartar a edição aberta?'))return;
@@ -1756,7 +1798,7 @@ function clearEditor(kind){
 function applyEditor(kind){
  const val=f=>$('admin'+kind+f)?.value.trim()||'';
  const date=val('Date'),time=val('Time');
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!time||kind==='Game'&&!val('Opponent')){setStatus('adminSaveStatus','Preencha a data, o horário e, nos jogos, o adversário.');return}
+ if(!validDateISO(date)||!time||kind==='Game'&&!val('Opponent')){setStatus('adminSaveStatus','Preencha a data, o horário e, nos jogos, o adversário.');return}
  if(!/^(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[-–]\s*(?:[01]?\d|2[0-3]):[0-5]\d)?$/.test(time)&&time.toLowerCase()!=='a confirmar'){setStatus('adminSaveStatus','Use um horário como 11:30 ou 18:00–19:30, ou A confirmar.');return}
  const key=kind==='Game'?'games':'trainings',idx=kind==='Game'?editingGame:editingTraining;
  const list=content[key]||(content[key]=[]),old=idx>=0?list[idx]:null;
@@ -1786,7 +1828,7 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-del-notice')&&editingNotice>=0){e.stopImmediatePropagation();setStatus('adminSaveStatus','Termine a edição do aviso primeiro.');return}
  if(b.id==='adminAddNotice'){e.stopImmediatePropagation();const title=$('adminNoticeTitle').value.trim(),text=$('adminNoticeText').value.trim();if(!title||!text){setStatus('adminSaveStatus','Preencha o título e o texto do aviso.');return}const old=editingNotice>=0?content.notices[editingNotice]:{};const n={...old,title,text,type:$('adminNoticeType').value,expiresOn:$('adaNoticeExpiry').value,pinned:$('adaNoticePinned').checked};if(window.adaNoticeExpired(n)){setStatus('adminSaveStatus','Escolha uma validade igual ou posterior a hoje.');return}content.notices=content.notices||[];if(editingNotice>=0)content.notices[editingNotice]=n;else content.notices.unshift(n);resetNoticeEditor();renderAdmin();setStatus('adminSaveStatus','Aviso preparado. Clique em Guardar tudo para publicar.');return}
  if((b.id==='coachLogout'||b.id==='parentLogout'||b.id==='refreshApp')&&hasDraft()&&!confirm('Existem alterações por guardar. Sair e descartá-las?')){e.preventDefault();e.stopImmediatePropagation();return}
- if(saving&&b.closest('#gestao-equipa')){e.stopImmediatePropagation();return}
+ if((saving||currentUser?.app_metadata?.role!=='coach')&&b.closest('#gestao-equipa')){e.stopImmediatePropagation();return}
  if((editingGame>=0||editingTraining>=0)&&(b.hasAttribute('data-del-game')||b.hasAttribute('data-del-training'))){e.stopImmediatePropagation();setStatus('adminSaveStatus','Termine ou cancele a edição antes de eliminar um registo.');return}
  for(const kind of ['Game','Training']){
   const low=kind.toLowerCase();
@@ -1799,7 +1841,7 @@ document.addEventListener('click',e=>{
  if(b.closest('[id^="admin"]')||b.hasAttribute('data-del-game')||b.hasAttribute('data-del-training')||b.hasAttribute('data-del-notice'))setTimeout(draftStatus,0);
 },true);
 function resetNoticeEditor(){editingNotice=-1;$('adminNoticeTitle').value='';$('adminNoticeText').value='';$('adaNoticeExpiry').value='';$('adaNoticePinned').checked=false;$('adaCancelNotice').hidden=true;$('adminAddNotice').textContent='Adicionar aviso ao rascunho';formDirty=false}
-setInterval(()=>{if(!saving&&!hasDraft()){window.renderNotices?.(content.notices||[],!!currentUser);renderAdaNoticeCenter();window.__adaParentFeatures?.()}},60000);
+setInterval(()=>{if(document.visibilityState!=='hidden'){window.renderNotices?.(published().notices,!!currentUser);renderAdaNoticeCenter();window.__adaRefresh?.();updateDiagnostics()}},60000);
 document.addEventListener("click",async e=>{
  if(e.target.closest("[data-open-password]")){e.preventDefault();openLogin()}
  if(e.target.id==="retryCommunications"){e.preventDefault();void loadContent();return}
@@ -1808,11 +1850,11 @@ document.addEventListener("click",async e=>{
  if(e.target.id==="openCoachPanel"){
   if(!currentUser){openLogin();}
   else if((currentUser.app_metadata?.role||"parent")==="coach"){showCoach();}
-  else {$("fase3AuthError").textContent="Acesso reservado ao treinador.";openLogin();}
+  else {openLogin();setAuthError("Acesso reservado ao treinador.");}
 }
  if(e.target.id==="coachLogout"||e.target.id==="parentLogout"){
   try{const {error}=await (await getClient()).auth.signOut({scope:"local"});if(error)console.warn("Terminar sessão:",error)}catch(err){console.warn(err)}
-  currentUser=null;formDirty=false;previousVersion=null;editingGame=-1;editingTraining=-1;if($('adaNoticeExpiry'))resetNoticeEditor();if(lastPublishedContent)publicContent(copy(lastPublishedContent));hideParentSession();
+  currentUser=null;discardLocalEditor();if(lastPublishedContent)publicContent(copy(lastPublishedContent));hideParentSession();
   
   
   $("gestao-equipa")?.classList.remove("show");
@@ -1825,12 +1867,9 @@ document.addEventListener("click",async e=>{
   renderConvocationAthletes();
 }
  const athleteBtn=e.target.closest?.("[data-athlete]"); if(athleteBtn)acknowledgeAthlete(athleteBtn.dataset.athlete,athleteBtn);
- // Push: handled by dedicated button listeners.
-// Push: handled by dedicated button listeners.
- if(e.target.id==="adminAddNotice"){content.notices=content.notices||[];content.notices.unshift({title:$("adminNoticeTitle").value.trim(),type:$("adminNoticeType").value,text:$("adminNoticeText").value.trim()});$("adminNoticeTitle").value="";$("adminNoticeText").value="";renderAdmin()}
- if(e.target.id==="adminAddGame"){content.games=content.games||[];content.games.push({data:$("adminGameDate").value.trim(),adversario:$("adminGameOpponent").value.trim(),hora:$("adminGameTime").value.trim(),local:$("adminGamePlace").value.trim(),tipo:$("adminGameType").value,casaFora:$("adminGameHome").value,descricao:$("adminGameDescription").value.trim(),concentracao:$("adminGameConcentration").value.trim()});renderAdmin()}
- if(e.target.id==="adminAddTraining"){content.trainings=content.trainings||[];content.trainings.push({data:$("adminTrainingDate").value.trim(),hora:$("adminTrainingTime").value.trim(),local:$("adminTrainingPlace").value.trim(),descricao:$("adminTrainingDescription").value.trim()});renderAdmin()}
+ // Push and edit actions have dedicated listeners.
  const cancelBtn=e.target.closest?.("#adminCancelTraining");
+ if((cancelBtn||e.target.closest("[data-del-cancelled-training],[data-del-game],[data-del-training],[data-del-notice],#adminSaveAll"))&&currentUser?.app_metadata?.role!=="coach")return;
  if(cancelBtn){
    const raw=$("adminCancelTrainingDate")?.value?.trim()||"";
    let key="";
@@ -1840,20 +1879,18 @@ document.addEventListener("click",async e=>{
    const [yy,mm,dd]=key.split("-").map(Number);const check=new Date(yy,mm-1,dd);
    if(check.getFullYear()!==yy||check.getMonth()!==mm-1||check.getDate()!==dd){setStatus("adminSaveStatus","A data indicada não é válida.");return;}
    content.cancelledTrainings=Array.isArray(content.cancelledTrainings)?content.cancelledTrainings:[];
-   if(!content.cancelledTrainings.includes(key))content.cancelledTrainings.push(key);
+   if(!content.cancelledTrainings.some(d=>dateISO(d)===key)){
+     content.cancelledTrainings.push(key);
+     (content.scheduleChanges||=[]).unshift({at:new Date().toISOString(),title:'Treino cancelado',date:key,tipo:'Treino',differences:[{label:'Estado',before:'Previsto',after:'Cancelado'}]});
+   }
    $("adminCancelTrainingDate").value="";
-   publicContent(content);renderAdmin();
-   // Save the cancellation immediately so it cannot be lost if Guardar tudo is forgotten.
-   const saved=await save();
-   if(saved)setStatus("adminSaveStatus","Treino de "+key.split("-").reverse().join("/")+" cancelado e guardado.");
+   formDirty=false;renderAdmin();setStatus("adminSaveStatus","Cancelamento preparado. Clique em Guardar tudo para publicar.");
  }
  const dc=e.target.closest?.("[data-del-cancelled-training]");
  if(dc){
    const idx=Number(dc.dataset.delCancelledTraining);
    if(Number.isInteger(idx)&&idx>=0&&(content.cancelledTrainings||[])[idx]!==undefined){
-     content.cancelledTrainings.splice(idx,1);publicContent(content);renderAdmin();
-     const saved=await save();
-     if(saved)setStatus("adminSaveStatus","Cancelamento removido e alterações guardadas.");
+     const date=dateISO(content.cancelledTrainings[idx]);content.cancelledTrainings.splice(idx,1);(content.scheduleChanges||=[]).unshift({at:new Date().toISOString(),title:"Treino reposto",date,tipo:"Treino",differences:[{label:"Estado",before:"Cancelado",after:"Previsto"}]});renderAdmin();setStatus("adminSaveStatus","Reposição preparada. Clique em Guardar tudo para publicar.");
    }
  }
  if(e.target.closest('#adminSaveAll')){e.preventDefault();save();return}
@@ -1909,18 +1946,13 @@ $("fase3Password")?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.prevent
  try{
   const c=client; if(!c)return;
   const channel=c.channel("team-content-live-v13");
-  channel.on("postgres_changes",{event:"*",schema:"public",table:"team_content",filter:"id=eq.main"},payload=>{
-    if(saving||hasDraft())return;
-    publicContent(payload.new?.content||{});
-    lastPublishedContent=copy(content);loadedRevision=payload.new?.updated_at||null;
-    const el=document.querySelector("#avisos .section-head .muted");
-    if(el)el.textContent="Atualizado agora";
-    if(currentUser?.app_metadata?.role==="coach")loadCoachAcknowledgements();
-  }).subscribe(status=>{console.log("Supabase realtime:",status)});
-  // Fallback: even if Realtime is not enabled on the table, refresh the content periodically.
-  setInterval(()=>{loadContent()},20000);
- }catch(e){console.warn("Realtime:",e);setInterval(loadContent,30000)}
+  channel.on("postgres_changes",{event:"*",schema:"public",table:"team_content",filter:"id=eq.main"},()=>{void loadContent()}).subscribe(status=>{realtimeStatus=status;updateDiagnostics()});
+ }catch(e){recordDiagnostic('Atualização em tempo real',e)}
+ // One fallback timer, only while the page is visible.
+ setInterval(()=>{if(document.visibilityState!=='hidden')void loadContent()},60000);
+
 }
+})();
 function urlBase64ToUint8Array(base64String){
  const padding="=".repeat((4-base64String.length%4)%4);
  const base64=(base64String+padding).replace(/-/g,"+").replace(/_/g,"/");
@@ -2016,7 +2048,6 @@ function syncCoachPushTestButton(){
 }
 syncCoachPushTestButton();
 
-})();
 })();
 </script>
 

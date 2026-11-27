@@ -1,5 +1,5 @@
-/* V28: fresh navigation, no caching of API responses, retain push support. */
-const BUILD_ID = "20261108-v28-unified-communications";
+/* V29: fresh navigation, no caching of API responses, retain push support. */
+const BUILD_ID = "20261127-v29-integridade";
 const CACHE_NAME = `ad-argoncilhe-sub10-${BUILD_ID}`;
 const APP_SHELL = ["./index.html", "./manifest.json"];
 const SCOPE = new URL(self.registration.scope);

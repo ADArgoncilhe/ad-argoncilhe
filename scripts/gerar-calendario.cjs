@@ -11,8 +11,8 @@ if(!response.ok)throw Error('Supabase returned HTTP '+response.status);
 const rows=await response.json();
 if(!Array.isArray(rows)||!rows.length)throw Error('No published content; preserving existing calendar');
 let games=rows[0].content?.games;
-if(!Array.isArray(games))throw Error('Missing games array; preserving existing calendar');
-if(!games.length){
+if(games!=null&&!Array.isArray(games))throw Error('Invalid games array; preserving existing calendar');
+if(games==null){
  // The site's built-in public fixtures remain the source until the coach publishes online games.
  const html=fs.readFileSync('index.html','utf8');
  const start=html.indexOf('const jogos = [');
