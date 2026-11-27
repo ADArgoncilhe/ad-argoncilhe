@@ -1,5 +1,5 @@
-/* V29: fresh navigation, no caching of API responses, retain push support. */
-const BUILD_ID = "20261127-v29-integridade";
+/* V30: PDF calendar import and clearer event details. */
+const BUILD_ID = "20261127-v30-pdf-calendario";
 const CACHE_NAME = `ad-argoncilhe-sub10-${BUILD_ID}`;
 const APP_SHELL = ["./index.html", "./manifest.json"];
 const SCOPE = new URL(self.registration.scope);
