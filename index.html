@@ -1226,8 +1226,10 @@ document.addEventListener('click',e=>{
  window.open(url,'_blank','noopener,noreferrer');
 });
 function renderConvocationText(){const content=published();const d=$('convocationText');if(d)d.textContent=!currentUser?'Entre na Área dos Pais para consultar a convocatória.':convocationExpired(content)?'O jogo anterior terminou. Aguarda a convocatória para o próximo jogo.':content.convocation||'Ainda não foi publicada uma convocatória.'}
+let showingExpiredConvocation=false;
 function resetExpiredConvocation(){
- if(!convocationExpired(content))return false;
+ if(!showingExpiredConvocation)return false;
+ showingExpiredConvocation=false;
  content.convocation='';content.convocationAthletes=[];delete content.convocationMatchKey;delete content.convocationEndsAt;
  setStatus('coachStatus','A convocatória anterior terminou. Pode preparar a do próximo jogo.');return true;
 }
@@ -1494,6 +1496,7 @@ async function save(){
 async function publishConvocation(){
  if(saving)return false;
  if(currentUser?.app_metadata?.role!=='coach'){setStatus('coachStatus','Entre com a conta de treinador para publicar.');return false}
+ if(showingExpiredConvocation){setStatus('coachStatus','Preencha os dados do novo jogo antes de publicar.');return false}
  content.convocation=$('adminConvocation').value.trim();
  content.convocationAthletes=uniqueRosterNames($('adminConvocationAthletes').value.split('\n'));
  content.convocationEndsAt=$('adaConvocationEnd').value||convocationExpiry(content);
@@ -1669,8 +1672,10 @@ function renderAdmin(){
  if(gl)gl.innerHTML=(content.games||[]).map((g,i)=>`<div class="admin-row"><span>${escapeAdaNotice(g.date||g.data)} · ${escapeAdaNotice(g.adversario||g.opponent||"Jogo")} · ${escapeAdaNotice(g.time||g.hora||'')}</span><button data-del-game="${i}" type="button">Eliminar</button></div>`).join("");
  if(tl)tl.innerHTML=(content.trainings||[]).map((t,i)=>`<div class="admin-row"><span>${escapeAdaNotice(t.date||t.data)} · ${escapeAdaNotice(t.time||t.hora||"")}</span><button data-del-training="${i}" type="button">Eliminar</button></div>`).join("");
  const cl=$("adminCanceledTrainingList"); if(cl)cl.innerHTML=(content.cancelledTrainings||[]).map((d,i)=>`<div class="admin-row"><span>${d}</span><button data-del-cancelled-training="${i}" type="button">Repor</button></div>`).join("");
- if($("adminConvocation"))$("adminConvocation").value=content.convocation||"";
- if($("adminConvocationAthletes"))$("adminConvocationAthletes").value=(content.convocationAthletes||[]).join("\n");
+ showingExpiredConvocation=!!lastPublishedContent&&convocationExpired(content)&&['convocation','convocationAthletes','convocationMatchKey','convocationEndsAt'].every(k=>JSON.stringify(content[k])===JSON.stringify(lastPublishedContent[k]));
+ if(showingExpiredConvocation)setStatus('coachStatus','A convocatória anterior terminou. Escolha o jogo e preencha os dados da nova convocatória.');
+ if($("adminConvocation"))$("adminConvocation").value=showingExpiredConvocation?'':content.convocation||"";
+ if($("adminConvocationAthletes"))$("adminConvocationAthletes").value=showingExpiredConvocation?'':(content.convocationAthletes||[]).join("\n");
  renderConvocationEditor();
  loadCoachAcknowledgements();
  enhanceAdminRows();draftStatus();updateDiagnostics();
@@ -1707,9 +1712,10 @@ function renderConvocationEditor(){
   $('coachStatus').setAttribute('role','status');$('coachStatus').setAttribute('aria-live','polite');
   const actions=document.createElement('div');actions.className='ada-roster-actions';actions.innerHTML='<button type="button" id="adaRestoreRoster">Repor nomes removidos</button><button type="button" id="adaClearConvocation">Apagar convocatória publicada</button><p class="muted">As alterações aos nomes são publicadas em Guardar tudo. Apagar convocatória grava a remoção imediatamente, após confirmação, e mantém o jogo no calendário.</p>';$('adaRosterCount').after(actions);
  }
- $('adaConvocationEnd').value=convocationExpiry(content);
+ $('adaConvocationEnd').value=showingExpiredConvocation?'':convocationExpiry(content);
  const list=content.games||[],select=$('adaConvocationGame');select.replaceChildren(new Option('Escolher jogo',''));
  list.map((g,i)=>({g,i})).filter(({g})=>!gameExpiry(g)||gameExpiry(g)>lisbonMinute()).sort((a,b)=>dateISO(a.g.date||a.g.data).localeCompare(dateISO(b.g.date||b.g.data))).forEach(({g,i})=>{const option=new Option(dateISO(g.date||g.data).split('-').reverse().join('/')+' · '+(g.adversario||'Jogo')+' · '+(g.time||g.hora||'A confirmar'),String(i));select.add(option);if(g.adaMatchKey&&g.adaMatchKey===content.convocationMatchKey)option.selected=true});
+ if(showingExpiredConvocation&&select.options.length>1)select.selectedIndex=1;
  renderRosterChoices();
  if(content.convocationMatchKey&&!list.some(g=>g.adaMatchKey===content.convocationMatchKey))setStatus('coachStatus','O jogo associado já não está na agenda. Reveja a convocatória antes de publicar.');
 }
@@ -1725,7 +1731,7 @@ function sameRevision(a,b){if(!a||!b)return !a&&!b;return Date.parse(a)===Date.p
 function uniqueRosterNames(names){const seen=new Set();return (names||[]).map(x=>String(x||'').trim().replace(/\s+/g,' ')).filter(name=>{const key=rosterNameKey(name);if(!key||seen.has(key))return false;seen.add(key);return true})}
 function renderRosterChoices(){
  const box=$('adaRosterChoices');if(!box)return;
- const selected=new Set((content.convocationAthletes||[]).map(rosterNameKey)),hidden=new Set((content.hiddenRosterNames||[]).map(rosterNameKey)),names=uniqueRosterNames([...(content.convocationAthletes||[]),...(window.__adaRoster||[]),...(content.extraRosterNames||[])]).filter(name=>!hidden.has(rosterNameKey(name)));
+ const selected=new Set((showingExpiredConvocation?[]:content.convocationAthletes||[]).map(rosterNameKey)),hidden=new Set((content.hiddenRosterNames||[]).map(rosterNameKey)),names=uniqueRosterNames([...(content.convocationAthletes||[]),...(window.__adaRoster||[]),...(content.extraRosterNames||[])]).filter(name=>!hidden.has(rosterNameKey(name)));
  box.replaceChildren();names.forEach(name=>{const record=(window.__adaRosterRecords||[]).find(p=>normalizedRosterName(p.name)===rosterNameKey(name)),display=record?record.number+' · '+record.name:name;const row=document.createElement('div');row.className='ada-roster-row';const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=selected.has(rosterNameKey(name));input.dataset.rosterAthlete=name;label.append(input,document.createTextNode(display));const remove=document.createElement('button');remove.type='button';remove.textContent='Remover';remove.dataset.removeRoster=name;remove.setAttribute('aria-label','Remover '+display+' da lista');row.append(label,remove);box.append(row)});
  setStatus('adaRosterCount',names.filter(n=>selected.has(rosterNameKey(n))).length+' atletas selecionados');
  if($('adaRestoreRoster'))$('adaRestoreRoster').disabled=!hidden.size;
@@ -1733,17 +1739,24 @@ function renderRosterChoices(){
 function fillConvocationFromGame(){
  const choice=$('adaConvocationGame').value;if(choice===''){setStatus('coachStatus','Escolha primeiro um jogo.');return}
  const g=content.games[Number(choice)];if(!g)return;
- if(String(content.convocation||'').trim()&&!confirm('Substituir o texto da convocatória pelos dados deste jogo? A seleção de atletas será mantida.'))return;
+ const sameGame=!!g.adaMatchKey&&g.adaMatchKey===content.convocationMatchKey;
+ if(!showingExpiredConvocation&&String(content.convocation||'').trim()&&!confirm(sameGame?'Atualizar o texto com os dados deste jogo?':'Preparar uma nova convocatória para este jogo e escolher novamente os atletas?'))return;
+ resetExpiredConvocation();
+ if(!sameGame){content.convocationAthletes=[];$('adminConvocationAthletes').value='';renderRosterChoices()}
  if(!g.adaMatchKey)g.adaMatchKey=crypto.randomUUID();
  content.convocationMatchKey=g.adaMatchKey;
  content.convocationEndsAt=gameExpiry(g);$('adaConvocationEnd').value=content.convocationEndsAt;
  const away=['F','FORA'].includes(String(g.casaFora||'').toUpperCase());
  const fixture=away?(g.adversario||'Adversário')+' — AD Argoncilhe':'AD Argoncilhe — '+(g.adversario||'Adversário');
  content.convocation=['Convocatória · '+(g.tipo||'Jogo'),fixture,'Data: '+dateISO(g.date||g.data).split('-').reverse().join('/'),'Hora: '+(g.time||g.hora||'A confirmar'),'Campo: '+(g.place||g.local||'A confirmar'),'Concentração: '+(g.concentracao||g.concentration||'A confirmar')].join('\n');
- $('adminConvocation').value=content.convocation;formDirty=true;draftStatus();setStatus('coachStatus','Dados preenchidos. Reveja o texto e os atletas; use Guardar tudo para publicar.');
+ $('adminConvocation').value=content.convocation;formDirty=true;draftStatus();setStatus('coachStatus','Dados preenchidos. Reveja o texto e os atletas; clique em Publicar convocatória.');
 }
+document.addEventListener('input',e=>{
+ if(e.target.matches('#adminConvocation,#adminConvocationAthletes,#adaConvocationEnd,[data-roster-athlete]'))resetExpiredConvocation();
+},true);
 document.addEventListener('change',e=>{
  const checkbox=e.target.closest('[data-roster-athlete]');if(!checkbox)return;
+ resetExpiredConvocation();
  const key=rosterNameKey(checkbox.dataset.rosterAthlete),selected=uniqueRosterNames(content.convocationAthletes).filter(n=>rosterNameKey(n)!==key);if(checkbox.checked)selected.push(checkbox.dataset.rosterAthlete);
  content.convocationAthletes=selected;$('adminConvocationAthletes').value=selected.join('\n');formDirty=true;draftStatus();renderRosterChoices();
 });
@@ -1758,10 +1771,10 @@ document.addEventListener('click',async e=>{
  const remove=e.target.closest('[data-remove-roster]'),clear=e.target.closest('#adaClearConvocation'),restore=e.target.closest('#adaRestoreRoster');
  if(!remove&&!clear&&!restore)return;
  if(saving||currentUser?.app_metadata?.role!=='coach')return;
- if(remove){const name=remove.dataset.removeRoster;if(!confirm('Remover '+name+' da lista e da seleção atual? O atleta mantém-se no plantel.'))return;const key=rosterNameKey(name);content.extraRosterNames=uniqueRosterNames([...(content.extraRosterNames||[]),name]);content.hiddenRosterNames=[...new Set([...(content.hiddenRosterNames||[]),key])];content.convocationAthletes=(content.convocationAthletes||[]).filter(n=>rosterNameKey(n)!==key)}
+ if(remove){const name=remove.dataset.removeRoster;if(!confirm('Remover '+name+' da lista e da seleção atual? O atleta mantém-se no plantel.'))return;resetExpiredConvocation();const key=rosterNameKey(name);content.extraRosterNames=uniqueRosterNames([...(content.extraRosterNames||[]),name]);content.hiddenRosterNames=[...new Set([...(content.hiddenRosterNames||[]),key])];content.convocationAthletes=(content.convocationAthletes||[]).filter(n=>rosterNameKey(n)!==key)}
  if(restore)content.hiddenRosterNames=[];
  if(clear){if(!confirm('Apagar agora a convocatória publicada? O texto e os convocados serão retirados da área dos pais. O jogo mantém-se no calendário.'))return;await clearPublishedConvocation();return;}
- $('adminConvocation').value=content.convocation||'';$('adminConvocationAthletes').value=(content.convocationAthletes||[]).join('\n');formDirty=true;renderConvocationEditor();draftStatus();setStatus('coachStatus',clear?'Convocatória limpa no rascunho. Clique em Guardar tudo para a retirar da área dos pais.':'Lista atualizada. Clique em Guardar tudo para guardar.');
+ $('adminConvocation').value=showingExpiredConvocation?'':content.convocation||'';$('adminConvocationAthletes').value=showingExpiredConvocation?'':(content.convocationAthletes||[]).join('\n');formDirty=true;renderConvocationEditor();draftStatus();setStatus('coachStatus',clear?'Convocatória limpa no rascunho. Clique em Guardar tudo para a retirar da área dos pais.':'Lista atualizada. Clique em Guardar tudo para guardar.');
 });
 async function clearPublishedConvocation(){
  if(saving||currentUser?.app_metadata?.role!=='coach')return false;
