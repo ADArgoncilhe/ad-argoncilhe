@@ -247,7 +247,7 @@ document.addEventListener('click',async function(e){
 });
 </script><div class="ada-games-tools"><button type="button" class="private-btn" id="adaExportGames" style="display:none">Exportar Campeonato (.ics)</button><span class="muted" id="adaExportHint" style="display:none">Importação pontual: as alterações futuras não são sincronizadas automaticamente.</span></div><div class="notice private-hidden-content" id="gamesContent"><div class="parents-area"><div class="section-head" style="margin-bottom:10px"><div><h3 style="margin:0">📋 Convocatória</h3><span class="muted">Área reservada aos pais</span></div></div><div id="convocationText" class="convocation-display" aria-live="polite" style="white-space:pre-wrap;line-height:1.65;font-size:15px;padding:14px 0;"></div>
 <div class="ada-parent-help"><strong>Confirmação da convocatória</strong><p>O botão «Tomei conhecimento» confirma apenas a leitura da convocatória, não a presença no jogo. Podes desfazer a confirmação.</p></div><div id="convocationAthletes" class="convocation-athletes" aria-live="polite"></div>
-<div class="ack-status" id="ackStatus"></div><div id="adaNoticeCenter" class="ada-parent-feature" hidden></div><div class="push-card"><strong>🔔 Notificações</strong><div class="muted">Receba notificações da equipa neste dispositivo, mesmo quando a aplicação estiver fechada.</div><button type="button" class="private-btn" id="enableNotifications">Ativar notificações</button><button type="button" class="private-btn" id="disableNotifications" style="display:none">Desativar neste dispositivo</button><button type="button" class="private-btn" id="testPushButton" style="display:none">📨 Enviar notificação de teste</button><div class="ack-status" id="pushTestStatus" role="status" aria-live="polite"></div><div class="ack-status" id="notificationStatus"></div></div></div></div></div></section>
+<div class="ack-status" id="ackStatus"></div><div id="adaNoticeCenter" class="ada-parent-feature" hidden></div><div class="push-card"><strong>🔔 Notificações</strong><div class="muted">Receba notificações da equipa neste dispositivo, mesmo quando a aplicação estiver fechada.</div><button type="button" class="private-btn" id="enableNotifications">Ativar notificações</button><button type="button" class="private-btn" id="disableNotifications" style="display:none">Desativar neste dispositivo</button><button type="button" class="private-btn" id="repairCoachPush" hidden>Associar este dispositivo e testar alertas de leitura</button><button type="button" class="private-btn" id="testPushButton" style="display:none">📨 Enviar notificação de teste</button><div class="ack-status" id="pushTestStatus" role="status" aria-live="polite"></div><div class="ack-status" id="notificationStatus"></div></div></div></div></div></section>
 <section id="calendario" class="private-section"><div class="wrap">
 <div class="section-head">
   <div><h2>🗓️ Calendário</h2><span class="muted" id="calendarPeriod">25 de agosto de 2026 a 30 de junho de 2027</span></div>
@@ -1089,6 +1089,7 @@ function openLogin(){ $("fase3Login")?.classList.add("show"); $("fase3AuthError"
 function closeLogin(){ $("fase3Login")?.classList.remove("show") } 
 // Uma só autenticação controla convocatórias e calendário, também depois do logout.
 function setParentAccess(logged){
+ const repair=$("repairCoachPush");if(repair)repair.hidden=!(logged&&currentUser?.app_metadata?.role==="coach");
  const gate=$("parentAccessSection");if(gate)gate.hidden=!!logged;
  const bar=$("parentSessionBar");if(bar)bar.hidden=!logged;
  // Os avisos gerais são públicos; para pais autenticados aparecem só no
@@ -1984,7 +1985,9 @@ async function getPushRegistration(){
  if(!reg.pushManager)throw new Error("Notificações push indisponíveis neste dispositivo.");
  return reg;
 }
-async function enableNotifications(){
+async function enableNotifications(renewCoachDevice=false){
+ const account=currentUser;
+ if(renewCoachDevice&&account?.app_metadata?.role!=="coach")return;
  if(!currentUser){setStatus("notificationStatus","Inicie sessão na Área dos Pais para ativar notificações.");openLogin();return}
  if(!('Notification' in window)||!('PushManager' in window)){setStatus("notificationStatus","Este dispositivo/navegador não suporta notificações push.");return}
  if(!window.isSecureContext){setStatus("notificationStatus","As notificações push exigem HTTPS.");return}
@@ -1996,6 +1999,10 @@ async function enableNotifications(){
   if(p!=="granted"){setStatus("notificationStatus","Permissão de notificações: "+p);return}
   const reg=await getPushRegistration();
   let sub=await reg.pushManager.getSubscription();
+  if(sub&&renewCoachDevice){
+    if(!await sub.unsubscribe())throw new Error("Não foi possível renovar a subscrição. Volte a abrir a aplicação e tente novamente.");
+    sub=null;
+  }
   if(!sub){
     if(!window.VAPID_PUBLIC_KEY)throw new Error("Chave pública VAPID não configurada.");
     sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(window.VAPID_PUBLIC_KEY)});
@@ -2003,15 +2010,19 @@ async function enableNotifications(){
   const c=await getClient();
   const s=await c.auth.getSession();
   const token=s.data?.session?.access_token;
-  if(!token)throw new Error("Sessão não encontrada. Volte a entrar na Área dos Pais.");
+  if(!token||s.data.session.user.id!==account.id||currentUser?.id!==account.id)throw new Error("Sessão não encontrada. Volte a entrar na Área dos Pais.");
   const json=sub.toJSON();
   const payload={endpoint:sub.endpoint,p256dh:json.keys?.p256dh,auth:json.keys?.auth,user_agent:navigator.userAgent};
   if(!payload.p256dh||!payload.auth)throw new Error("O navegador não devolveu os dados da subscrição push.");
-  const r=await c.from("team_push_subscriptions").upsert({user_id:currentUser.id,user_email:currentUser.email||"",endpoint:payload.endpoint,p256dh:payload.p256dh,auth:payload.auth,user_agent:payload.user_agent,updated_at:new Date().toISOString()},{onConflict:"user_id,endpoint"});
+  const r=await c.from("team_push_subscriptions").upsert({user_id:account.id,user_email:account.email||"",endpoint:payload.endpoint,p256dh:payload.p256dh,auth:payload.auth,user_agent:payload.user_agent,updated_at:new Date().toISOString()},{onConflict:"user_id,endpoint"});
   if(r.error)throw r.error;
   $("enableNotifications")?.style.setProperty("display","none");
   $("disableNotifications")?.style.setProperty("display","");
-  setStatus("notificationStatus","✓ Notificações push ativadas neste dispositivo.");
+  if(renewCoachDevice){
+    const test=await c.rpc("ada_test_own_coach_device",{push_endpoint:sub.endpoint});
+    if(test.error)throw test.error;
+    setStatus("notificationStatus","Dispositivo associado à conta de treinador. Aguarde até um minuto pelo aviso «Teste privado da ADA».");
+  }else setStatus("notificationStatus","✓ Notificações push ativadas neste dispositivo.");
  }catch(e){console.error("Notificações push:",e);setStatus("notificationStatus","Não foi possível ativar: "+(e?.message||e))}
 }
 async function disableNotifications(){
@@ -2034,16 +2045,32 @@ async function refreshNotificationButton(){
  try{
   const reg=await getPushRegistration();
   const sub=await reg.pushManager.getSubscription();
-  const active=!!sub && Notification.permission==="granted";
+  let active=false;
+  const account=currentUser;
+  if(sub&&Notification.permission==="granted"&&account){
+    const c=await getClient();
+    const result=await c.from("team_push_subscriptions").select("id").eq("user_id",account.id).eq("endpoint",sub.endpoint).maybeSingle();
+    if(result.error)throw result.error;
+    if(currentUser?.id!==account.id)return;
+    active=!!result.data;
+  }
   $("enableNotifications")?.style.setProperty("display",active?"none":"");
   $("disableNotifications")?.style.setProperty("display",active?"":"none");
-  if(active)setStatus("notificationStatus","✓ Subscrição existente. Confirme a entrega com uma notificação de teste.");
+  if(active)setStatus("notificationStatus","✓ Este dispositivo está registado na conta atual.");
   else setStatus("notificationStatus","Notificações ainda não ativadas neste dispositivo.");
  }catch(e){console.warn("Estado das notificações:",e);setStatus("notificationStatus","Não foi possível verificar: "+(e?.message||e))}
 }
 
 // Listener direto: evita depender apenas do delegado global de cliques.
 function bindNotificationButtons(){
+ const repair=$("repairCoachPush");
+ if(repair&&!repair.dataset.bound){
+   repair.dataset.bound="1";
+   repair.addEventListener("click",async()=>{
+     repair.disabled=true;
+     try{await enableNotifications(true)}finally{repair.disabled=false}
+   });
+ }
  const enable=$("enableNotifications");
  const disable=$("disableNotifications");
  if(enable && !enable.dataset.bound){
