@@ -1678,8 +1678,7 @@ async function loadCoachAcknowledgements(){
  if(currentUser?.id!==userId||currentUser?.app_metadata?.role!=="coach"||convocationEventId()!==eventId)return;
  if(r.error)throw r.error;
  const rows=(r.data||[]).filter(x=>athletes.includes(x.athlete)),confirmed=new Set(rows.map(x=>x.athlete));
- if(summary)summary.textContent=confirmed.size+" de "+athletes.length+" atletas convocados com leitura confirmada · "+(athletes.length-confirmed.size)+" sem confirmação.";
- if(summary && document.documentElement.classList.contains("dia-de-jogo")){
+ if(summary){
    const total=document.createElement("strong");
    total.textContent=confirmed.size+"/"+athletes.length+" leituras confirmadas";
    summary.replaceChildren(total);
@@ -1690,10 +1689,14 @@ async function loadCoachAcknowledgements(){
    }
    const missing=athletes.filter(name=>!confirmed.has(name));
    if(missing.length){
-     const details=document.createElement("details"),label=document.createElement("summary"),list=document.createElement("ul");
-     label.textContent="Ver "+missing.length+" em falta";
-     for(const name of missing){const item=document.createElement("li");item.textContent=name;list.append(item)}
-     details.append(label,list);summary.append(details);
+     const label=document.createElement("p"),list=document.createElement("ul");
+     label.className="ack-pending-label";
+     label.textContent="Por confirmar ("+missing.length+")";
+     list.className="ack-pending-names";
+     for(const name of missing){
+       const item=document.createElement("li");item.textContent=name;list.append(item);
+     }
+     summary.append(label,list);
    }
  }
  box.innerHTML=athletes.map(name=>{const record=rows.find(x=>x.athlete===name);return '<div class="admin-row coach-ack-row"><div><div class="ack-athlete">'+escapeAdaNotice(name)+'</div><div class="ack-user">'+(record?'✓ Leitura confirmada'+(record.user_email?' · '+escapeAdaNotice(record.user_email):''):'⏳ Sem confirmação de leitura')+'</div></div><div class="ack-date">'+(record?.updated_at?new Date(record.updated_at).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short"}):"")+'</div></div>'}).join("");
@@ -2289,6 +2292,11 @@ if(document.documentElement.classList.contains("dia-de-jogo")){
   all.className="day-read-list";label.textContent="Lista completa dos convocados";list.before(all);all.append(label,list);
 }
 </script>
+<style>
+#adaCoachAckSummary .ack-pending-label{margin:.8rem 0 .35rem;font-weight:700}
+#adaCoachAckSummary .ack-pending-names{display:flex;flex-wrap:wrap;gap:.35rem .5rem;list-style:none;padding:0;margin:0}
+#adaCoachAckSummary .ack-pending-names li{display:block;max-width:100%;padding:.25rem .6rem;border:1px solid #777;border-radius:.35rem;color:#fff;background:#343434;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+</style>
 </body></html>
 
 
