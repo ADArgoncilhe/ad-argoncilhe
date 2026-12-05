@@ -2237,6 +2237,58 @@ initAdaPdfGameImporter();
 #parentAccessSection .private-guard span{max-width:550px;line-height:1.55}
 #parentSessionBar{margin-top:12px}
 </style>
+<style id="ada-matchday-layout">
+.dia-de-jogo .hero{background:#e8e8e8;color:#161616;padding:22px 0 30px}
+.dia-de-jogo .hero-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)!important;gap:12px!important}
+.dia-de-jogo .hero-grid>.day-heading{grid-column:1/-1;grid-row:auto;padding:0;display:flex;align-items:baseline;gap:16px;border-bottom:1px solid #aaa}
+.dia-de-jogo .day-heading h1{font-size:clamp(2rem,7vw,4.4rem);line-height:1.04;color:#171717;letter-spacing:-.06em;margin:0 0 .28em}
+.dia-de-jogo .day-heading small{color:#444}
+.dia-de-jogo .hero-grid>.season{border-radius:0!important;box-shadow:none!important;min-width:0;position:relative}
+.dia-de-jogo .hero-grid>.day-fixture{order:1;background:#252525!important;color:white;padding:clamp(20px,4vw,36px)!important;border:0!important}
+.dia-de-jogo .hero-grid>.day-training{order:2;background:#fafafa!important;color:#181818;border:1px solid #bcbcbc!important;padding:20px!important}
+.dia-de-jogo body:not(.ada-parent-session) .day-training{display:none!important}
+.dia-de-jogo body:not(.ada-parent-session) .day-fixture{grid-column:1/-1}
+.dia-de-jogo .hero-grid>.season>.day-sheet{display:grid;gap:8px;align-items:start;text-align:left!important;justify-items:start}
+.dia-de-jogo .day-sheet .day-label{font-size:.875rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.dia-de-jogo #nextGameName{font-size:clamp(1.75rem,5vw,3rem);line-height:1.1;letter-spacing:-.04em;font-weight:750;color:#fff;text-align:left!important}
+.dia-de-jogo .day-schedule{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;border-block:1px solid #666;padding:12px 0;margin-top:8px;width:100%}
+.dia-de-jogo .day-schedule #nextGameDate,.dia-de-jogo .day-schedule #nextGameTime{font-size:1.3rem;font-weight:650;color:white}
+.dia-de-jogo #nextGameConcentration{font-weight:750;font-size:1.3rem;color:#fff}
+.dia-de-jogo .day-training #nextDate{font-size:2rem;color:#202020}
+.dia-de-jogo .day-training :is(#nextTime,#nextPlace,#nextTag){color:#333;background:transparent}
+.dia-de-jogo .day-training .next-event-link{background:#333;color:#fff}
+.dia-de-jogo #coachAckList .coach-ack-row{border:0;border-bottom:1px solid #555;border-radius:0;padding:8px 0;background:transparent}
+.dia-de-jogo .day-read-list>summary{cursor:pointer;padding:12px 0;font-weight:700}
+@media(max-width:670px){.dia-de-jogo .hero-grid{grid-template-columns:minmax(0,1fr)!important}.dia-de-jogo .day-heading{flex-wrap:wrap}.dia-de-jogo .day-heading small{margin-bottom:8px}}
+</style>
+<script>
+if(document.documentElement.classList.contains("dia-de-jogo")){
+  const grid=document.querySelector(".hero-grid");
+  const heading=grid.firstElementChild;
+  heading.classList.add("day-heading");
+  heading.innerHTML="<h1>Dia de jogo</h1><small>Benjamins Sub-10</small>";
+  function makeSheet(cardId,className,label,parts){
+    const card=document.getElementById(cardId).closest(".season");
+    const sheet=document.createElement("div");
+    sheet.className="day-sheet";
+    const title=document.createElement("span");
+    title.className="day-label";title.textContent=label;sheet.append(title);
+    for(const part of parts){
+      if(Array.isArray(part)){
+        const line=document.createElement("div");line.className="day-schedule";
+        for(const id of part)line.append(document.getElementById(id));
+        sheet.append(line);
+      }else sheet.append(document.getElementById(part));
+    }
+    card.classList.add(className);card.replaceChildren(sheet);
+  }
+  makeSheet("nextGameDate","day-fixture","Próximo jogo",["nextGameName",["nextGameDate","nextGameTime"],"nextGameConcentration","nextGamePlace","nextGameSide","nextGameTag","nextGameWaze"]);
+  makeSheet("nextDate","day-training","Próximo treino",["nextDate","nextTime","nextPlace","nextTag","nextWaze"]);
+  const list=document.getElementById("coachAckList");
+  const all=document.createElement("details"),label=document.createElement("summary");
+  all.className="day-read-list";label.textContent="Lista completa dos convocados";list.before(all);all.append(label,list);
+}
+</script>
 </body></html>
 
 
