@@ -142,6 +142,23 @@ section h2{font-size:21px;letter-spacing:-.02em}
 .management-link:hover{color:#555;opacity:1;text-decoration:underline}
 @media(min-width:760px){.site-footer{padding-bottom:34px}}
 </style>
+<script>
+if (new URLSearchParams(location.search).get("vista") === "dia-de-jogo") {
+  document.documentElement.classList.add("dia-de-jogo");
+}
+</script>
+<style>
+.dia-de-jogo .hero,.dia-de-jogo #adaNextCommitment{background:#292929;color:#fafafa;border-color:#555}
+.dia-de-jogo .hero .eyebrow,.dia-de-jogo #adaNextCommitment .eyebrow{color:#ddd}
+.dia-de-jogo .ada-parent-home-grid .private-btn,.dia-de-jogo #convocationAthletes button{background:#444;color:white;border:1px solid #aaa}
+.dia-de-jogo #adaCoachAckSummary{background:#303030;color:#fff;padding:1rem;border:1px solid #777;border-radius:.75rem}
+.dia-de-jogo #adaCoachAckSummary strong{font-size:1.35rem}
+.dia-de-jogo #adaCoachAckSummary summary{padding:.65rem 0;cursor:pointer}
+.dia-de-jogo .admin-grid>.admin-card:has(#adaCoachAckSummary){order:-1;grid-column:1/-1}
+.dia-de-jogo #adaParentHome>.wrap{display:flex;flex-direction:column}
+.dia-de-jogo .ada-parent-home-grid{order:-1}
+.dia-de-jogo #adaNextCommitment p:last-child:has(strong){font-size:1.15rem}
+</style>
 </head>
 <meta name="description" content="Página informativa da equipa AD Argoncilhe para pais e atletas.">
 <link rel="manifest" href="manifest.json?v=20261004-13">
@@ -1662,6 +1679,23 @@ async function loadCoachAcknowledgements(){
  if(r.error)throw r.error;
  const rows=(r.data||[]).filter(x=>athletes.includes(x.athlete)),confirmed=new Set(rows.map(x=>x.athlete));
  if(summary)summary.textContent=confirmed.size+" de "+athletes.length+" atletas convocados com leitura confirmada · "+(athletes.length-confirmed.size)+" sem confirmação.";
+ if(summary && document.documentElement.classList.contains("dia-de-jogo")){
+   const total=document.createElement("strong");
+   total.textContent=confirmed.size+"/"+athletes.length+" leituras confirmadas";
+   summary.replaceChildren(total);
+   if(rows.length){
+     const latest=document.createElement("p");
+     latest.textContent="Última confirmação · "+rows[0].athlete+" · "+new Date(rows[0].updated_at).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Lisbon"});
+     summary.append(latest);
+   }
+   const missing=athletes.filter(name=>!confirmed.has(name));
+   if(missing.length){
+     const details=document.createElement("details"),label=document.createElement("summary"),list=document.createElement("ul");
+     label.textContent="Ver "+missing.length+" em falta";
+     for(const name of missing){const item=document.createElement("li");item.textContent=name;list.append(item)}
+     details.append(label,list);summary.append(details);
+   }
+ }
  box.innerHTML=athletes.map(name=>{const record=rows.find(x=>x.athlete===name);return '<div class="admin-row coach-ack-row"><div><div class="ack-athlete">'+escapeAdaNotice(name)+'</div><div class="ack-user">'+(record?'✓ Leitura confirmada'+(record.user_email?' · '+escapeAdaNotice(record.user_email):''):'⏳ Sem confirmação de leitura')+'</div></div><div class="ack-date">'+(record?.updated_at?new Date(record.updated_at).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short"}):"")+'</div></div>'}).join("");
  }catch(e){if(currentUser?.app_metadata?.role!=="coach")return;box.textContent="Não foi possível consultar as confirmações.";if(summary)summary.textContent="Resumo indisponível."}
 }
