@@ -1,5 +1,5 @@
-/* V32: PDF calendar import and clearer event details. */
-const BUILD_ID = "20261128-v32-pdfjs-cleanup";
+/* V33: weekly availability and WhatsApp sharing. */
+const BUILD_ID = "20261208-v33-weekly-availability";
 const CACHE_NAME = `ad-argoncilhe-sub10-${BUILD_ID}`;
 const APP_SHELL = ["./index.html", "./manifest.json"];
 const SCOPE = new URL(self.registration.scope);
