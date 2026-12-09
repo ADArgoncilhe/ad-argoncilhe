@@ -1,5 +1,5 @@
-/* V33: weekly availability and WhatsApp sharing. */
-const BUILD_ID = "20261208-v33-weekly-availability";
+/* V34: private coach availability alerts. */
+const BUILD_ID = "20261209-v34-coach-availability-alerts";
 const CACHE_NAME = `ad-argoncilhe-sub10-${BUILD_ID}`;
 const APP_SHELL = ["./index.html", "./manifest.json"];
 const SCOPE = new URL(self.registration.scope);
@@ -76,7 +76,7 @@ self.addEventListener("push", event => {
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "./", self.location.origin).href;
+  const target = new URL(event.notification.data?.url || "./", self.registration.scope).href;
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of clients) {
