@@ -2216,11 +2216,12 @@ function avEnsure(){
 }
 function avClear(){availabilityGeneration++;availabilityOwner='';availabilityParentWeek='';availabilityCoachWeek='';availabilityAthlete='';availabilityBusy=false;for(const id of ['adaAvailability','adaAvailabilityCoach','adaAvailabilityCoachInbox']){const el=$(id);if(el){el.hidden=true;el.replaceChildren();delete el.dataset.avScrolled}}}
 function avMessage(w,reminder=false){
- const activities=avEvents(w).filter(x=>x.date>=avToday());
+ const activities=avEvents(w).filter(x=>x.date>=avToday()&&x.key!=='game:'+String(published().convocationMatchKey||''));
  return '⚽ ADA Sub-10 | '+(reminder?'Lembrete de disponibilidade':'Disponibilidade semanal')+'\nSemana de '+avWeekLabel(w)+'\n\n'+activities.map(e=>'• '+avFmt(e.date)+' — '+e.label+(e.time?' · '+e.time:'')).join('\n')+'\n\n'+(reminder?'Se ainda não respondeu, indique a disponibilidade do atleta.':'Pedimos que indiquem a disponibilidade do atleta para cada treino e jogo.')+'\n\nhttps://adargoncilhe.github.io/ad-argoncilhe/?availability='+encodeURIComponent(w)+'#adaAvailability\n\nEntre na Área dos Pais, escolha o atleta e guarde as respostas. A disponibilidade não substitui a convocatória nem a assiduidade. Obrigado!';
 }
 function avShare(w,reminder){window.open('https://wa.me/?text='+encodeURIComponent(avMessage(w,reminder)),'_blank','noopener,noreferrer')}
 function avStatus(el,msg){const x=el.querySelector('[data-av-status]');if(x)x.textContent=msg}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentUser)void avRefresh(true)});
 async function avRefresh(force=false){
  avEnsure();
  if(!currentUser){avClear();return}
@@ -2237,27 +2238,30 @@ async function avRefresh(force=false){
  const still=()=>generation===availabilityGeneration&&currentUser?.id===uid;
  try{
  const c=await getClient(),m=avMonday(),next=avDate(m,7);
- const q=await c.from('team_availability_weeks').select('week_start').in('week_start',[m,next]);
+ const q=await c.from('team_availability_weeks').select('week_start,closed_events').in('week_start',[m,next]);
  if(!still())return;if(q.error)throw q.error;
- const weeks=(q.data||[]).map(x=>x.week_start).sort(),roster=(window.__adaRoster||[]).slice().sort((a,b)=>a.localeCompare(b,'pt'));
+ const closureResult=await c.from('team_availability_closures').select('week_start,event_key,closed_at,match_key').in('week_start',[m,next]);
+ if(!still())return;if(closureResult.error)throw closureResult.error;
+ const closures=closureResult.data||[],weekRows=q.data||[],weeks=weekRows.map(x=>x.week_start).sort(),roster=(window.__adaRoster||[]).slice().sort((a,b)=>a.localeCompare(b,'pt'));
  if(coach){
    const requestedCoach=new URLSearchParams(location.search).get('coachAvailability');
    const w=[m,next].includes(availabilityCoachWeek)?availabilityCoachWeek:[m,next].includes(requestedCoach)?requestedCoach:(weeks.at(-1)||m);availabilityCoachWeek=w;
-   const events=avEvents(w),active=weeks.includes(w);
+   const closedKeys=new Set(closures.filter(x=>x.week_start===w).map(x=>x.event_key));if(published().convocationMatchKey)closedKeys.add('game:'+published().convocationMatchKey);
+   const events=avEvents(w).map(e=>({...e,closed:closedKeys.has(e.key)})),active=weeks.includes(w);
    let rows=[];
    if(active){const result=await c.from('team_availability_responses').select('athlete,event_key,status,user_id,updated_at').eq('week_start',w);if(!still())return;if(result.error)throw result.error;rows=result.data||[]}
    const cell=(name,event)=>{const a=rows.filter(r=>r.athlete===name&&r.event_key===event.key);const statuses=new Set(a.map(r=>r.status));return statuses.size>1?'Conflito':a.length?a[0].status==='yes'?'Sim':'Não':'Pendente'};
-   const future=events.filter(e=>e.date>=avToday());
-   const answered=roster.filter(n=>future.some(e=>cell(n,e)!=='Pendente')).length;
-   const complete=future.length?roster.filter(n=>future.every(e=>['Sim','Não'].includes(cell(n,e)))).length:0;
-   const pending=roster.filter(n=>future.some(e=>!['Sim','Não'].includes(cell(n,e))));
-   const progress=active&&future.length?'<p role="status"><strong>'+answered+'/'+roster.length+' responderam</strong> · '+complete+'/'+roster.length+' com todas as atividades futuras respondidas sem conflito.</p>'+(pending.length?'<p class="muted">Por completar: '+pending.map(avEsc).join(', ')+'</p>':'<p>Todos os atletas responderam.</p>'):'';
+   const future=events.filter(e=>e.date>=avToday()),openFuture=future.filter(e=>!e.closed);
+   const answered=roster.filter(n=>openFuture.some(e=>cell(n,e)!=='Pendente')).length;
+   const complete=openFuture.length?roster.filter(n=>openFuture.every(e=>['Sim','Não'].includes(cell(n,e)))).length:0;
+   const pending=roster.filter(n=>openFuture.some(e=>!['Sim','Não'].includes(cell(n,e))));
+   const progress=active&&future.length?(openFuture.length?'<p role="status"><strong>'+answered+'/'+roster.length+' responderam</strong> · '+complete+'/'+roster.length+' com todas as atividades abertas respondidas sem conflito.</p>'+(pending.length?'<p class="muted">Por completar: '+pending.map(avEsc).join(', ')+'</p>':'<p>Todos os atletas responderam.</p>'):'<p role="status">A recolha está encerrada para as atividades futuras já convocadas. As respostas anteriores continuam disponíveis no mapa.</p>'):'';
    if(inbox){
     const recent=roster.map(n=>({name:n,at:rows.filter(r=>r.athlete===n&&future.some(e=>e.key===r.event_key)).map(r=>r.updated_at||'').sort().at(-1)||''})).filter(r=>r.at).sort((a,b)=>b.at.localeCompare(a.at));
     const entries=recent.slice(0,6).map(r=>'<li><strong>'+avEsc(r.name)+'</strong><span class="muted">'+avEsc(new Date(r.at).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))+'</span><small>'+future.map(e=>avEsc(avFmt(e.date)+' '+e.label+': '+cell(r.name,e))).join(' · ')+'</small></li>').join('');
     inbox.innerHTML='<h3>Disponibilidade · últimas respostas</h3><p class="muted">Semana de '+avWeekLabel(w)+' · '+(active?answered+'/'+roster.length+' responderam':'Pedido ainda não publicado')+'</p>'+(entries?'<ul class="av-recent-list">'+entries+'</ul>':'<p>Sem respostas registadas para as atividades futuras.</p>')+'<div class="av-actions"><button type="button" data-av-inbox="open">Abrir mapa</button><button type="button" data-av-inbox="test">Testar alerta neste dispositivo</button></div><p data-av-inbox-status role="status" aria-live="polite"></p><p class="muted">Registo das últimas gravações, independente da entrega de notificações push.</p>';
    }
-   const header=events.map(e=>'<th scope="col">'+avEsc(avFmt(e.date)+' '+e.label)+'</th>').join('');
+   const header=events.map(e=>'<th scope="col">'+avEsc(avFmt(e.date)+' '+e.label+(e.closed?' · Encerrada':''))+'</th>').join('');
    const totals=events.map(e=>{const counts={Sim:0,'Não':0,Pendente:0,Conflito:0};roster.forEach(n=>counts[cell(n,e)]++);return '<td>'+counts.Sim+' sim · '+counts['Não']+' não · '+counts.Pendente+' pend.'+(counts.Conflito?' · '+counts.Conflito+' conflito(s)':'')+'</td>'}).join('');
    const body=roster.map(n=>'<tr><th scope="row">'+avEsc(n)+'</th>'+events.map(e=>{const value=cell(n,e);return '<td data-av-value="'+avEsc(value)+'">'+value+'</td>'}).join('')+'</tr>').join('');
    target.innerHTML='<h3>Disponibilidade semanal</h3><p class="muted">Pedido automático ao domingo às 20h00. A partilha no WhatsApp é independente das notificações.</p><label>Semana <select data-av-week>'+[m,next].map(v=>'<option value="'+v+'"'+(v===w?' selected':'')+'>'+avWeekLabel(v)+'</option>').join('')+'</select></label><p>'+ (active?'Pedido publicado':'Pedido ainda não publicado')+' · '+events.length+' atividades</p>'+progress+'<div class="av-actions">'+(!active?'<button type="button" data-av-action="publish">Publicar pedido</button>':'<button type="button" data-av-action="share" '+(!events.length?'disabled':'')+'>Partilhar no WhatsApp</button><button type="button" data-av-action="remind" '+(!events.length?'disabled':'')+'>Lembrete WhatsApp</button><button type="button" data-av-action="push" '+(!events.length?'disabled':'')+'>Enviar notificação</button>')+'<button type="button" data-av-action="refresh">Atualizar respostas</button></div><p data-av-status role="status" aria-live="polite"></p>'+(!active?'':events.length?'<div class="av-table"><table><thead><tr><th scope="col">Atleta</th>'+header+'</tr></thead><tbody>'+body+'<tr><th scope="row">Totais</th>'+totals+'</tr></tbody></table></div><p class="muted">Respostas declaradas pelos pais. Em caso de conflito, confirme diretamente; não são faltas nem convocatórias.</p>':'<p>Não há atividades nesta semana.</p>');
@@ -2270,9 +2274,9 @@ async function avRefresh(force=false){
    if(!still())return;if(result.error)throw result.error;
    const rows=result.data||[],names=[...new Set(rows.map(r=>r.athlete))];
    if(!roster.includes(availabilityAthlete))availabilityAthlete=names.length===1&&roster.includes(names[0])?names[0]:'';
-   const n=availabilityAthlete,events=avEvents(w).filter(e=>e.date>=avToday());
+   const n=availabilityAthlete,allEvents=avEvents(w).filter(e=>e.date>=avToday()),closedGames=allEvents.filter(e=>closedKeys.has(e.key)),events=allEvents.filter(e=>!closedKeys.has(e.key));
    const form=events.map((e,i)=>{const status=rows.find(r=>r.athlete===n&&r.event_key===e.key)?.status||'';return '<fieldset data-av-event="'+avEsc(e.key)+'"><legend>'+avEsc(avFmt(e.date)+' · '+e.label+(e.time?' · '+e.time:''))+'</legend><label><input type="radio" name="av-event-'+i+'" value="yes" '+(status==='yes'?'checked':'')+'> Disponível</label><label><input type="radio" name="av-event-'+i+'" value="no" '+(status==='no'?'checked':'')+'> Indisponível</label></fieldset>'}).join('');
-   target.innerHTML='<h3>Disponibilidade semanal</h3><p>Indique a disponibilidade do seu educando para os treinos e jogos.</p><label>Semana <select data-av-week>'+weeks.map(v=>'<option value="'+v+'"'+(v===w?' selected':'')+'>'+avWeekLabel(v)+'</option>').join('')+'</select></label><label>Atleta <select data-av-athlete><option value="">Escolher atleta</option>'+roster.map(v=>'<option value="'+avEsc(v)+'"'+(v===n?' selected':'')+'>'+avEsc(v)+'</option>').join('')+'</select></label>'+(!n?'<p>Escolha o seu educando para responder.</p>':events.length?'<div data-av-form>'+form+'<div class="av-actions"><button type="button" data-av-action="all">Disponível para todas</button><button type="button" data-av-action="save">Guardar respostas</button></div></div>':'<p>Sem atividades futuras nesta semana.</p>')+'<p data-av-status role="status" aria-live="polite"></p><p class="muted">Pode corrigir as respostas antes da atividade. Só a equipa técnica pode consultar as respostas dos outros atletas.</p>';
+   target.innerHTML='<h3>Disponibilidade semanal</h3><p>Indique a disponibilidade do seu educando para os treinos e jogos.</p><label>Semana <select data-av-week>'+weeks.map(v=>'<option value="'+v+'"'+(v===w?' selected':'')+'>'+avWeekLabel(v)+'</option>').join('')+'</select></label><label>Atleta <select data-av-athlete><option value="">Escolher atleta</option>'+roster.map(v=>'<option value="'+avEsc(v)+'"'+(v===n?' selected':'')+'>'+avEsc(v)+'</option>').join('')+'</select></label>'+(!n?'<p>Escolha o seu educando para responder.</p>':events.length?'<div data-av-form>'+form+'<div class="av-actions"><button type="button" data-av-action="all">Disponível para todas</button><button type="button" data-av-action="save">Guardar respostas</button></div></div>':'<p>Sem atividades futuras nesta semana.</p>')+(closedGames.length?'<p class="muted">A disponibilidade para '+closedGames.map(e=>avEsc(e.label+' ('+avFmt(e.date)+')')).join(', ')+' foi encerrada após a publicação da convocatória. As respostas anteriores mantêm-se no registo da equipa técnica.</p>':'')+'<p data-av-status role="status" aria-live="polite"></p><p class="muted">Pode corrigir as respostas antes de cada atividade ainda aberta. Só a equipa técnica pode consultar as respostas dos outros atletas.</p>';
    if(requested===w&&location.hash==='#adaAvailability'&&!target.dataset.avScrolled){target.dataset.avScrolled='1';target.scrollIntoView({block:'start'})}
  }
  }catch(e){if(still()){if(coach&&inbox){inbox.replaceChildren();const msg=document.createElement('p');msg.textContent='Não foi possível atualizar as últimas respostas.';inbox.append(msg)}target.replaceChildren();const h=document.createElement('h3');h.textContent='Disponibilidade semanal';const p=document.createElement('p');p.textContent='Não foi possível consultar os dados. '+(e.message||'');const b=document.createElement('button');b.type='button';b.dataset.avAction='refresh';b.textContent='Tentar novamente';target.append(h,p,b)}}
