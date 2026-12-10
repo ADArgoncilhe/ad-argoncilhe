@@ -1,5 +1,5 @@
-/* V35: private coach availability inbox. */
-const BUILD_ID = "20261209-v35-coach-availability-inbox";
+/* V36: close availability when convocation is published. */
+const BUILD_ID = "20261210-v36-availability-closure";
 const CACHE_NAME = `ad-argoncilhe-sub10-${BUILD_ID}`;
 const APP_SHELL = ["./index.html", "./manifest.json"];
 const SCOPE = new URL(self.registration.scope);
