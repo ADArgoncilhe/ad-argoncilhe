@@ -1050,7 +1050,7 @@ if ('serviceWorker' in navigator) {
   // A new service worker takes control without forcing a reload while forms are open.
   window.addEventListener('load', async()=>{
     try{
-      const reg=await navigator.serviceWorker.register('./sw.js?v=20261209-v35',{updateViaCache:'none'});
+      const reg=await navigator.serviceWorker.register('./sw.js?v=20261210-v36',{updateViaCache:'none'});
       await reg.update();
     }catch(e){console.warn('Service Worker:',e)}
   });
