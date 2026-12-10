@@ -1087,7 +1087,7 @@ const diagnosticErrors=[];
 function recordDiagnostic(section,error){console.error(section,error);diagnosticErrors.unshift({section,at:new Date()});if(diagnosticErrors.length>15)diagnosticErrors.pop();updateDiagnostics()}
 function updateDiagnostics(){
  const el=document.getElementById('adaDiagnosticState');if(!el||currentUser?.app_metadata?.role!=='coach')return;
- const rows=[['Versão','V35'],['Dados online',contentLoadState==='ready'?'Confirmados':contentLoadState==='error'?'Falha na leitura':'A consultar'],['Última leitura confirmada',lastSyncAt?lastSyncAt.toLocaleString('pt-PT'):'Ainda não confirmada'],['Sessão','Treinador'],['Tempo real',realtimeStatus],['Rascunho',hasDraft()?'Alterações por guardar':'Sem alterações pendentes'],['Jogos publicados',String(published().games.length)],['Erros registados nesta sessão',String(diagnosticErrors.length)]];
+ const rows=[['Versão','V36'],['Dados online',contentLoadState==='ready'?'Confirmados':contentLoadState==='error'?'Falha na leitura':'A consultar'],['Última leitura confirmada',lastSyncAt?lastSyncAt.toLocaleString('pt-PT'):'Ainda não confirmada'],['Sessão','Treinador'],['Tempo real',realtimeStatus],['Rascunho',hasDraft()?'Alterações por guardar':'Sem alterações pendentes'],['Jogos publicados',String(published().games.length)],['Erros registados nesta sessão',String(diagnosticErrors.length)]];
  el.replaceChildren(...rows.map(([label,value])=>{const line=document.createElement('p');line.textContent=label+': '+value;return line}));
  for(const item of diagnosticErrors){const line=document.createElement('p');line.textContent=item.at.toLocaleTimeString('pt-PT')+' · '+item.section;el.append(line)}
 }
@@ -1727,7 +1727,7 @@ function ensureEditorTools(){
  const bar=document.createElement('div');bar.className='admin-card';
  bar.innerHTML='<strong id="adaSaveState" role="status" aria-live="polite"></strong><p>As alterações só ficam disponíveis para os pais depois de guardar.</p><button type="button" id="adaRestorePrevious" disabled>Recuperar gravação anterior desta sessão</button>';
  $('gestao-equipa').prepend(bar);
- const diagnostics=document.createElement('details');diagnostics.className='admin-card';diagnostics.innerHTML='<summary>Diagnóstico da aplicação · V35</summary><div id="adaDiagnosticState" aria-live="polite"></div><button type="button" id="adaDiagnosticRefresh">Verificar ligação online</button><p class="muted">Diagnóstico local, sem dados pessoais. Não envia notificações nem altera dados.</p>';
+ const diagnostics=document.createElement('details');diagnostics.className='admin-card';diagnostics.innerHTML='<summary>Diagnóstico da aplicação · V36</summary><div id="adaDiagnosticState" aria-live="polite"></div><button type="button" id="adaDiagnosticRefresh">Verificar ligação online</button><p class="muted">Diagnóstico local, sem dados pessoais. Não envia notificações nem altera dados.</p>';
  bar.after(diagnostics);$('adaDiagnosticRefresh').addEventListener('click',async()=>{if(hasDraft()){setStatus('adminSaveStatus','Guarde ou descarte o rascunho antes de verificar a ligação.');return}await loadContent();updateDiagnostics()});
  for(const kind of ['Game','Training']){
   const button=$('adminAdd'+kind),cancel=document.createElement('button');
