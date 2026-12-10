@@ -2269,6 +2269,7 @@ async function avRefresh(force=false){
  }else{
    const requested=new URLSearchParams(location.search).get('availability');
    const w=weeks.includes(availabilityParentWeek)?availabilityParentWeek:weeks.includes(requested)?requested:weeks.at(-1);availabilityParentWeek=w||'';
+   const closedKeys=new Set(closures.filter(x=>x.week_start===w).map(x=>x.event_key));if(published().convocationMatchKey)closedKeys.add('game:'+published().convocationMatchKey);
    if(!w){target.innerHTML='<h3>Disponibilidade semanal</h3><p>O pedido semanal ainda não foi publicado.</p><button type="button" data-av-action="refresh">Atualizar</button>';return}
    const result=await c.from('team_availability_responses').select('athlete,event_key,status').eq('week_start',w).eq('user_id',uid);
    if(!still())return;if(result.error)throw result.error;
